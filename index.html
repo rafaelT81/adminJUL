@@ -635,7 +635,7 @@
               </div>
               <div class="arp-control">
                 <label for="arpSpeed">BPM</label>
-                <input type="range" id="arpSpeed" min="40" max="200" value="120" step="1" style="width:60px;">
+                <input type="range" id="arpSpeed" min="5" max="320" value="120" step="1" style="width:60px;">
                 <span class="arp-value" id="arpSpeedDisplay">120</span>
               </div>
             </div>
@@ -1023,7 +1023,102 @@ let presets = [];
 let renamePresetIndex = -1;
 let saveMode = false;
 
-// ---- Fonctions de création et mise à jour des effets ----
+// ================================================================
+// FONCTIONS DE L'INTERFACE ADMIN
+// ================================================================
+
+// ---- Alert ----
+function showAlert(type, title, message) {
+  const box = document.getElementById('alertBox');
+  const msg = document.getElementById('alertMsg');
+  box.className = `p-3 rounded-xl border text-xs flex items-center justify-between ${type === 'error' ? 'bg-brand-red/10 border-brand-red/30 text-brand-red' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'}`;
+  msg.innerHTML = `<strong>${title}:</strong> ${message}`;
+  box.classList.remove('hidden');
+  setTimeout(() => box.classList.add('hidden'), 5000);
+}
+window.hideAlert = function() { document.getElementById('alertBox').classList.add('hidden'); };
+
+// ---- Switch Tab ----
+window.switchTab = function(tab) {
+  document.querySelectorAll('[id^="view-"]').forEach(el => el.classList.add('hidden'));
+  const inactive = ['text-gray-400', 'hover:bg-white/5', 'hover:text-white'];
+  const active = ['bg-brand-purple/10', 'text-brand-purple'];
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.classList.remove(...active);
+    btn.classList.add(...inactive);
+  });
+  const tabMap = {
+    reservations: 'tab-reservations',
+    'create-event': 'tab-create-event',
+    events: 'tab-events',
+    reactions: 'tab-reactions',
+    soundboard: 'tab-soundboard',
+    piano: 'tab-piano',
+    messages: 'tab-messages'
+  };
+  const target = document.getElementById(tabMap[tab]);
+  if (target) {
+    target.classList.remove(...inactive);
+    target.classList.add(...active);
+  }
+  const viewMap = {
+    reservations: 'view-reservations',
+    'create-event': 'view-create-event',
+    events: 'view-events',
+    reactions: 'view-reactions',
+    soundboard: 'view-soundboard',
+    piano: 'view-piano',
+    messages: 'view-messages'
+  };
+  const view = document.getElementById(viewMap[tab]);
+  if (view) view.classList.remove('hidden');
+  const titles = {
+    reservations: 'Gestion des Réservations',
+    'create-event': 'Créer un Événement',
+    events: 'Gérer les Événements',
+    reactions: 'Mur de Réactions Live',
+    soundboard: 'Soundboard',
+    piano: 'Piano / Synthé',
+    messages: 'Messages reçus'
+  };
+  document.getElementById('pageTitle').innerText = titles[tab] || 'Admin';
+  if (tab === 'soundboard') renderSoundboard();
+  if (tab === 'piano') {
+    if (!document.getElementById('pianoKeys').children.length) buildPiano();
+    setOctave(3);
+    if (!synthContext) {
+      synthContext = new (window.AudioContext || window.webkitAudioContext)();
+      initEffectsBus();
+    }
+  }
+  if (tab === 'reactions') {
+    loadCameraDevices();
+    loadQRState();
+    document.getElementById('qrSize').addEventListener('input', updateQRSize);
+  }
+};
+
+// ---- Toast notifications ----
+function showToast(type, message) {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.innerHTML = `
+    <span>${message}</span>
+    <button class="toast-close" onclick="this.parentElement.remove()">&times;</button>
+  `;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateX(100px)';
+    setTimeout(() => toast.remove(), 300);
+  }, 4000);
+}
+
+// ================================================================
+// SYNTH / PIANO (FONCTIONS AUDIO)
+// ================================================================
+
 function createBitcrusherNode(intensity) {
   if (!synthContext) return null;
   const node = synthContext.createScriptProcessor(4096, 1, 1);
@@ -1931,8 +2026,29 @@ function setOctave(offset) {
   }
 }
 
-// ---- Gestion des presets ----
-function loadPresetsFromStorage() {
+// ---- Gestion des presets (avec sauvegarde Firebase) ----
+async function loadPresetsFromStorage() {
+  try {
+    if (!auth.currentUser) {
+      await auth.signInAnonymously();
+    }
+    
+    const snap = await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('synthPresets').get();
+    
+    if (snap.exists && snap.data().presets) {
+      presets = snap.data().presets;
+      while (presets.length < 10) {
+        presets.push({ name: `Preset ${presets.length+1}`, params: null });
+      }
+      presets = presets.slice(0, 10);
+      localStorage.setItem('djJUL_presets', JSON.stringify(presets));
+      renderPresets();
+      return;
+    }
+  } catch(err) {
+    console.error('Erreur chargement Firebase:', err);
+  }
+  
   try {
     const data = localStorage.getItem('djJUL_presets');
     if (data) {
@@ -1946,20 +2062,31 @@ function loadPresetsFromStorage() {
       for (let i = 0; i < 10; i++) {
         presets.push({ name: `Preset ${i+1}`, params: null });
       }
-      savePresetsToStorage();
     }
+    await savePresetsToStorage();
   } catch(e) {
     presets = [];
     for (let i = 0; i < 10; i++) {
       presets.push({ name: `Preset ${i+1}`, params: null });
     }
-    savePresetsToStorage();
   }
   renderPresets();
 }
 
-function savePresetsToStorage() {
+async function savePresetsToStorage() {
   localStorage.setItem('djJUL_presets', JSON.stringify(presets));
+  
+  try {
+    if (!auth.currentUser) {
+      await auth.signInAnonymously();
+    }
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('synthPresets').set({
+      presets: presets,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+  } catch(err) {
+    console.error('Erreur sauvegarde Firebase:', err);
+  }
 }
 
 function renderPresets() {
@@ -2040,14 +2167,14 @@ function exitSaveMode() {
   }
 }
 
-function savePresetToSlot(index) {
+async function savePresetToSlot(index) {
   const params = getSynthParams();
   delete params.pitchBendSemitones;
   presets[index].params = params;
   if (presets[index].name === `Preset ${index+1}` && !presets[index].params) {
     presets[index].name = `Mon preset ${index+1}`;
   }
-  savePresetsToStorage();
+  await savePresetsToStorage();
   exitSaveMode();
   renderPresets();
   showToast('success', `Preset "${presets[index].name}" enregistré`);
@@ -2105,10 +2232,10 @@ function loadPreset(index) {
   showToast('success', `Preset "${preset.name}" chargé`);
 }
 
-function deletePreset(index) {
+async function deletePreset(index) {
   presets[index].params = null;
   presets[index].name = `Preset ${index+1}`;
-  savePresetsToStorage();
+  await savePresetsToStorage();
   renderPresets();
   showToast('info', 'Preset effacé.');
 }
@@ -2126,235 +2253,15 @@ function closeRenamePresetModal() {
   document.getElementById('renamePresetModal').classList.add('hidden');
   renamePresetIndex = -1;
 }
-function confirmRenamePreset() {
+async function confirmRenamePreset() {
   if (renamePresetIndex === -1) return;
   const newName = document.getElementById('renamePresetInput').value.trim();
   if (newName) {
     presets[renamePresetIndex].name = newName;
-    savePresetsToStorage();
+    await savePresetsToStorage();
     renderPresets();
   }
   closeRenamePresetModal();
-}
-
-// ---- Toast notifications ----
-function showToast(type, message) {
-  const container = document.getElementById('toastContainer');
-  const toast = document.createElement('div');
-  toast.className = `toast ${type}`;
-  toast.innerHTML = `
-    <span>${message}</span>
-    <button class="toast-close" onclick="this.parentElement.remove()">&times;</button>
-  `;
-  container.appendChild(toast);
-  setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateX(100px)';
-    setTimeout(() => toast.remove(), 300);
-  }, 4000);
-}
-
-// ---- Gestion de l'image de fond (avec sauvegarde automatique) ----
-function applyBackgroundImage() {
-  const url = document.getElementById('backgroundImageUrl').value.trim();
-  if (!url) {
-    showToast('info', 'Entrez une URL d\'image valide');
-    return;
-  }
-  const img = new Image();
-  img.onload = function() {
-    backgroundImageUrl = url;
-    document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
-    document.getElementById('backgroundImageOverlay').style.display = 'block';
-    localStorage.setItem('djJUL_backgroundImage', url);
-    showToast('success', 'Image de fond appliquée');
-  };
-  img.onerror = function() {
-    showToast('error', 'Image introuvable. Vérifiez l\'URL');
-  };
-  img.src = url;
-}
-
-function clearBackgroundImage() {
-  backgroundImageUrl = '';
-  document.getElementById('backgroundImageOverlay').style.display = 'none';
-  document.getElementById('backgroundImageUrl').value = '';
-  localStorage.removeItem('djJUL_backgroundImage');
-  showToast('info', 'Image de fond effacée');
-}
-
-function loadBackgroundImageFromStorage() {
-  const url = localStorage.getItem('djJUL_backgroundImage');
-  if (url) {
-    document.getElementById('backgroundImageUrl').value = url;
-    backgroundImageUrl = url;
-    document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
-    document.getElementById('backgroundImageOverlay').style.display = 'block';
-  }
-}
-
-function setupAutoSaveBackgroundImage() {
-  const urlInput = document.getElementById('backgroundImageUrl');
-  if (urlInput) {
-    urlInput.addEventListener('change', function() {
-      const url = this.value.trim();
-      if (url) {
-        const img = new Image();
-        img.onload = function() {
-          backgroundImageUrl = url;
-          document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
-          document.getElementById('backgroundImageOverlay').style.display = 'block';
-          localStorage.setItem('djJUL_backgroundImage', url);
-          showToast('success', 'Image de fond sauvegardée');
-        };
-        img.onerror = function() {
-          showToast('error', 'Image introuvable. Vérifiez l\'URL');
-        };
-        img.src = url;
-      }
-    });
-    let saveTimeout;
-    urlInput.addEventListener('input', function() {
-      clearTimeout(saveTimeout);
-      const url = this.value.trim();
-      if (url) {
-        saveTimeout = setTimeout(() => {
-          const img = new Image();
-          img.onload = function() {
-            backgroundImageUrl = url;
-            document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
-            document.getElementById('backgroundImageOverlay').style.display = 'block';
-            localStorage.setItem('djJUL_backgroundImage', url);
-            showToast('success', 'Image de fond sauvegardée');
-          };
-          img.onerror = function() {
-            // Ne pas afficher d'erreur à chaque frappe
-          };
-          img.src = url;
-        }, 800);
-      }
-    });
-  }
-}
-
-// ---- Fonction pour le ticker avec chunks ----
-function updateTickerChunks() {
-  const track = document.getElementById('tickerTrack');
-  if (!track) return;
-  
-  track.innerHTML = '';
-  
-  if (!tickerActive) {
-    track.classList.remove('animating');
-    return;
-  }
-  
-  const text = document.getElementById('tickerText').value || '🎵 DJ JUL - Live en direct !';
-  const color = document.getElementById('tickerColor').value || '#9333ea';
-  const font = document.getElementById('tickerFont').value || 'Inter';
-  const size = parseInt(document.getElementById('tickerSize').value) || 32;
-  const speed = parseInt(document.getElementById('tickerSpeed').value) || 15;
-  
-  const testSpan = document.createElement('span');
-  testSpan.style.visibility = 'hidden';
-  testSpan.style.position = 'absolute';
-  testSpan.style.whiteSpace = 'nowrap';
-  testSpan.style.fontSize = size + 'px';
-  testSpan.style.fontFamily = `'${font}', sans-serif`;
-  testSpan.textContent = text + '  •  ';
-  document.body.appendChild(testSpan);
-  
-  const chunkWidth = testSpan.offsetWidth;
-  document.body.removeChild(testSpan);
-  
-  const screenWidth = window.innerWidth || 1920;
-  const chunksNeeded = Math.ceil((screenWidth * 2) / chunkWidth) + 2;
-  
-  for (let i = 0; i < chunksNeeded; i++) {
-    const chunk = document.createElement('span');
-    chunk.className = 'ticker-chunk';
-    chunk.textContent = text + '  •  ';
-    chunk.style.color = color;
-    chunk.style.fontSize = size + 'px';
-    chunk.style.fontFamily = `'${font}', sans-serif`;
-    track.appendChild(chunk);
-  }
-  
-  track.style.setProperty('--duration', speed + 's');
-  track.classList.add('animating');
-  
-  document.getElementById('tickerText').value = text;
-  document.getElementById('tickerColor').value = color;
-  document.getElementById('tickerColorHex').value = color;
-  document.getElementById('tickerFont').value = font;
-  document.getElementById('tickerSize').value = size;
-  document.getElementById('tickerSizeDisplay').innerText = size;
-  document.getElementById('tickerSpeed').value = speed;
-  document.getElementById('tickerSpeedDisplay').innerText = speed;
-}
-
-// ---- Gestion du QR Code ----
-function toggleQRCode() {
-  qrActive = !qrActive;
-  const overlay = document.getElementById('qrOverlay');
-  const btn = document.getElementById('qrToggleBtn');
-  
-  if (qrActive) {
-    overlay.classList.remove('hidden');
-    btn.innerText = 'Désactiver';
-    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white border border-green-500/40';
-    updateQRSize();
-  } else {
-    overlay.classList.add('hidden');
-    btn.innerText = 'Activer';
-    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white border border-red-500/40';
-  }
-  // Sauvegarder l'état
-  localStorage.setItem('djJUL_qrActive', JSON.stringify(qrActive));
-  showToast('info', qrActive ? 'QR Code activé' : 'QR Code désactivé');
-}
-
-function updateQRSize() {
-  const size = document.getElementById('qrSize').value;
-  const overlay = document.getElementById('qrOverlay');
-  const img = document.getElementById('qrImage');
-  
-  if (overlay && !overlay.classList.contains('hidden')) {
-    overlay.style.width = size + 'px';
-    overlay.style.height = size + 'px';
-    img.style.width = size + 'px';
-    img.style.height = size + 'px';
-  }
-  document.getElementById('qrSizeDisplay').innerText = size + 'px';
-  // Sauvegarder la taille
-  localStorage.setItem('djJUL_qrSize', size);
-}
-
-function loadQRState() {
-  const savedActive = localStorage.getItem('djJUL_qrActive');
-  const savedSize = localStorage.getItem('djJUL_qrSize');
-  
-  if (savedActive !== null) {
-    qrActive = JSON.parse(savedActive);
-  }
-  if (savedSize !== null) {
-    document.getElementById('qrSize').value = savedSize;
-    document.getElementById('qrSizeDisplay').innerText = savedSize + 'px';
-  }
-  
-  const overlay = document.getElementById('qrOverlay');
-  const btn = document.getElementById('qrToggleBtn');
-  
-  if (qrActive) {
-    overlay.classList.remove('hidden');
-    btn.innerText = 'Désactiver';
-    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white border border-green-500/40';
-    updateQRSize();
-  } else {
-    overlay.classList.add('hidden');
-    btn.innerText = 'Activer';
-    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white border border-red-500/40';
-  }
 }
 
 // ---- setupControls ----
@@ -2614,23 +2521,6 @@ function toggleBitcrush() {
   if (synthContext) rebuildEffectChain();
 }
 
-// Raccourcis clavier pour les effets (désactivés si modal renommage ouvert)
-document.addEventListener('keydown', (e) => {
-  const pianoView = document.getElementById('view-piano');
-  if (!pianoView || pianoView.classList.contains('hidden')) return;
-  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
-  const key = e.key.toLowerCase();
-  if (key in effectKeyMap) {
-    e.preventDefault();
-    const effectName = effectKeyMap[key];
-    if (effectName === 'bitcrush') {
-      toggleBitcrush();
-    } else {
-      toggleEffect(effectName);
-    }
-  }
-});
-
 // ---- Exposés globaux ----
 window.setOctave = setOctave;
 window.toggleArpeggiator = toggleArpeggiator;
@@ -2653,239 +2543,152 @@ window.clearBackgroundImage = clearBackgroundImage;
 window.updateTickerChunks = updateTickerChunks;
 window.toggleQRCode = toggleQRCode;
 window.updateQRSize = updateQRSize;
+window.loadPresetsFromStorage = loadPresetsFromStorage;
+window.savePresetsToStorage = savePresetsToStorage;
 
-// ---- Clavier physique (piano) ----
-document.addEventListener('keydown', e => {
-  const pianoView = document.getElementById('view-piano');
-  if (pianoView.classList.contains('hidden')) return;
-  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
-  const k = e.key.toLowerCase();
-  if (k in keyMap) {
-    e.preventDefault();
-    const idx = keyMap[k];
-    if (!activeKeys.has(idx)) playNote(idx);
-  }
-});
-document.addEventListener('keyup', e => {
-  const pianoView = document.getElementById('view-piano');
-  if (pianoView.classList.contains('hidden')) return;
-  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
-  const k = e.key.toLowerCase();
-  if (k in keyMap) {
-    e.preventDefault();
-    const idx = keyMap[k];
-    releaseNote(idx);
-  }
-});
+// ================================================================
+// RÉACTIONS / TICKER / CAMÉRA / QR CODE / IMAGE DE FOND
+// ================================================================
 
-// ---- Fonction pour ouvrir le mur de réactions en plein écran (nouvel onglet) ----
-function openFullscreenReactions() {
-  if (fullscreenWindow && !fullscreenWindow.closed) {
-    fullscreenWindow.focus();
+// ---- Gestion de l'image de fond ----
+function applyBackgroundImage() {
+  const url = document.getElementById('backgroundImageUrl').value.trim();
+  if (!url) {
+    showToast('info', 'Entrez une URL d\'image valide');
     return;
   }
-
-  const bgUrl = backgroundImageUrl || localStorage.getItem('djJUL_backgroundImage') || '';
-  const cameraDeviceId = document.getElementById('cameraSelect').value || '';
-  const tickerText = document.getElementById('tickerText').value || '🎵 DJ JUL - Live en direct !';
-  const tickerColor = document.getElementById('tickerColor').value || '#9333ea';
-  const tickerFont = document.getElementById('tickerFont').value || 'Inter';
-  const tickerSize = document.getElementById('tickerSize').value || 32;
-  const tickerSpeed = document.getElementById('tickerSpeed').value || 15;
-  const qrEnabled = qrActive;
-
-  const doc = `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DJ JUL - Réactions en direct</title>
-  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"><\/script>
-  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"><\/script>
-  <style>
-    * { margin:0; padding:0; box-sizing:border-box; }
-    body { background: #08080a; overflow: hidden; height: 100vh; width: 100vw; }
-    #reactionStage { position: relative; width: 100vw; height: 100vh; background: #08080a; overflow: hidden; }
-    #backgroundImageOverlay { position: absolute; inset: 0; z-index: 1; background-size: cover; background-position: center; opacity: 1; display: ${bgUrl ? 'block' : 'none'}; background-image: url('${bgUrl}'); }
-    #cameraVideo { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 10; opacity: 1; pointer-events: none; display: none; }
-    #cameraOverlay { position: absolute; inset: 0; z-index: 11; background: rgba(0,0,0,0.15); pointer-events: none; display: none; }
-    #tickerContainer { overflow: hidden; width: 100%; position: relative; z-index: 20; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; display: ${tickerActive ? 'block' : 'none'}; }
-    .ticker-track { display: flex; white-space: nowrap; will-change: transform; animation: none; }
-    .ticker-track.animating { animation: tickerScrollChunks var(--duration, 15s) linear infinite; }
-    .ticker-chunk { display: inline-block; white-space: nowrap; padding-right: 30px; flex-shrink: 0; will-change: transform; }
-    @keyframes tickerScrollChunks { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
-    #emojiLayer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 30; }
-    .live-floating-emoji { position: absolute; bottom: -30px; pointer-events: none; animation: cloudFloatAnimation 3.2s cubic-bezier(0.1, 0.8, 0.3, 1) forwards; font-size: 3.2rem; filter: drop-shadow(0 0 12px rgba(147,51,234,0.6)); user-select: none; z-index: 30; }
-    @keyframes cloudFloatAnimation { 0% { transform: translate(var(--start-x), 0) scale(0.5) rotate(var(--start-rot)); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(calc(var(--start-x) + var(--drift)), -105vh) scale(1.1) rotate(var(--rot)); opacity: 0; } }
-    #statusMsg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 5; color: #666; text-align: center; font-size: 1.2rem; pointer-events: none; }
-    #statusMsg i { font-size: 3rem; display: block; margin-bottom: 10px; color: #444; }
-    .qr-code-overlay {
-        position: absolute;
-        bottom: 20px;
-        right: 20px;
-        z-index: 25;
-        opacity: 0.85;
-        border-radius: 12px;
-        background: rgba(0,0,0,0.6);
-        padding: 8px;
-        backdrop-filter: blur(4px);
-        border: 1px solid rgba(255,255,255,0.1);
-        transition: opacity 0.3s ease;
-        pointer-events: none;
-        display: ${qrEnabled ? 'block' : 'none'};
-    }
-    .qr-code-overlay img {
-        display: block;
-        width: ${qrEnabled ? document.getElementById('qrSize').value + 'px' : '120px'};
-        height: ${qrEnabled ? document.getElementById('qrSize').value + 'px' : '120px'};
-        border-radius: 8px;
-    }
-  </style>
-</head>
-<body>
-  <div id="reactionStage">
-    <div id="backgroundImageOverlay"></div>
-    <video id="cameraVideo" autoplay playsinline muted></video>
-    <div id="cameraOverlay"></div>
-    <div id="statusMsg"><i class="fas fa-camera"></i><span id="statusText">Activation de la caméra...</span></div>
-    <div id="tickerContainer"><div class="ticker-track" id="tickerTrack"></div></div>
-    <div class="qr-code-overlay" id="qrOverlay"><img id="qrImage" src="qrcode.png" alt="QR Code"></div>
-    <div id="emojiLayer"></div>
-  </div>
-  <script>
-    const bgUrl = '${bgUrl}';
-    const tickerActive = ${tickerActive};
-    const cameraDeviceId = '${cameraDeviceId}';
-    const appId = window.opener.appId || 'default-dj-app';
-    const tickerText = '${tickerText.replace(/'/g, "\\'")}';
-    const tickerColor = '${tickerColor}';
-    const tickerFont = '${tickerFont}';
-    const tickerSize = ${tickerSize};
-    const tickerSpeed = ${tickerSpeed};
-    const qrEnabled = ${qrEnabled};
-
-    if (bgUrl) {
-      document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + bgUrl + ')';
-      document.getElementById('backgroundImageOverlay').style.display = 'block';
-    }
-
-    // Ticker
-    if (tickerActive) {
-      const container = document.getElementById('tickerContainer');
-      container.style.display = 'block';
-      const track = document.getElementById('tickerTrack');
-      
-      const testSpan = document.createElement('span');
-      testSpan.style.visibility = 'hidden';
-      testSpan.style.position = 'absolute';
-      testSpan.style.whiteSpace = 'nowrap';
-      testSpan.style.fontSize = tickerSize + 'px';
-      testSpan.style.fontFamily = "'" + tickerFont + "', sans-serif";
-      testSpan.textContent = tickerText + '  •  ';
-      document.body.appendChild(testSpan);
-      
-      const chunkWidth = testSpan.offsetWidth;
-      document.body.removeChild(testSpan);
-      
-      const screenWidth = window.innerWidth || 1920;
-      const chunksNeeded = Math.ceil((screenWidth * 2) / chunkWidth) + 2;
-      
-      for (let i = 0; i < chunksNeeded; i++) {
-        const chunk = document.createElement('span');
-        chunk.className = 'ticker-chunk';
-        chunk.textContent = tickerText + '  •  ';
-        chunk.style.color = tickerColor;
-        chunk.style.fontSize = tickerSize + 'px';
-        chunk.style.fontFamily = "'" + tickerFont + "', sans-serif";
-        track.appendChild(chunk);
-      }
-      
-      track.style.setProperty('--duration', tickerSpeed + 's');
-      track.classList.add('animating');
-    }
-
-    // QR Code
-    if (!qrEnabled) {
-      document.getElementById('qrOverlay').style.display = 'none';
-    }
-
-    // Caméra
-    const statusText = document.getElementById('statusText');
-    const video = document.getElementById('cameraVideo');
-    const overlay = document.getElementById('cameraOverlay');
-    const statusMsg = document.getElementById('statusMsg');
-
-    if (cameraDeviceId) {
-      navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cameraDeviceId } } })
-        .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlay.style.display = 'block'; statusMsg.style.display = 'none'; })
-        .catch(err => { statusText.textContent = '⚠️ Caméra indisponible'; navigator.mediaDevices.getUserMedia({ video: true })
-          .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlay.style.display = 'block'; statusMsg.style.display = 'none'; })
-          .catch(err2 => { statusText.textContent = '📷 Caméra désactivée'; }); });
-    } else {
-      navigator.mediaDevices.getUserMedia({ video: true })
-        .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlay.style.display = 'block'; statusMsg.style.display = 'none'; })
-        .catch(err => { statusText.textContent = '📷 Caméra désactivée'; });
-    }
-
-    // Firebase
-    const firebaseConfig = { apiKey: "AIzaSyDsFJ1BBwnXSzSqoO2tyxVq5OwO-YmqmqU", authDomain: "djjul-71d38.firebaseapp.com", projectId: "djjul-71d38", storageBucket: "djjul-71d38.firebasestorage.app", messagingSenderId: "528869830504", appId: "1:528869830504:web:e5bc8e25655901629830dd", databaseURL: "https://djjul-71d38-default-rtdb.firebaseio.com" };
-    firebase.initializeApp(firebaseConfig);
-    const rtdb = firebase.database();
-
-    function spawnReactionEmoji(emoji, xPercent) {
-      const layer = document.getElementById('emojiLayer');
-      if (!layer) return;
-      const el = document.createElement('div');
-      el.className = 'live-floating-emoji';
-      el.innerText = emoji;
-      el.style.left = xPercent + '%';
-      el.style.setProperty('--start-x', (Math.random()*30-15)+'px');
-      el.style.setProperty('--drift', (Math.random()*160-80)+'px');
-      el.style.setProperty('--start-rot', (Math.random()*30-15)+'deg');
-      el.style.setProperty('--rot', (Math.random()*90-45)+'deg');
-      el.style.bottom = '-' + (30 + Math.floor(Math.random()*60)) + 'px';
-      layer.appendChild(el);
-      setTimeout(() => el.remove(), 3200);
-    }
-
-    const ref = rtdb.ref(appId + '/reactions');
-    ref.on('child_added', snap => {
-      const data = snap.val();
-      if (data && data.t) {
-        const count = data.burst || 5;
-        for (let i = 0; i < count; i++) {
-          setTimeout(() => {
-            const x = data.x !== undefined ? (data.x + Math.random()*20 - 10) : (Math.floor(Math.random()*75)+10);
-            spawnReactionEmoji(data.t, Math.max(5, Math.min(95, x)));
-          }, i * 60);
-        }
-      }
-    });
-  <\/script>
-</body>
-</html>
-  `;
-
-  fullscreenWindow = window.open('', '_blank', 'width=' + screen.width + ',height=' + screen.height + ',menubar=no,toolbar=no,location=no,status=no');
-  if (!fullscreenWindow) {
-    showToast('error', 'Impossible d\'ouvrir la fenêtre. Autorisez les pop-ups.');
-    return;
-  }
-  fullscreenWindow.document.write(doc);
-  fullscreenWindow.document.close();
-  fullscreenWindow.focus();
-  showToast('success', 'Fenêtre de réactions ouverte.');
+  const img = new Image();
+  img.onload = function() {
+    backgroundImageUrl = url;
+    document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
+    document.getElementById('backgroundImageOverlay').style.display = 'block';
+    localStorage.setItem('djJUL_backgroundImage', url);
+    showToast('success', 'Image de fond appliquée');
+  };
+  img.onerror = function() {
+    showToast('error', 'Image introuvable. Vérifiez l\'URL');
+  };
+  img.src = url;
 }
 
-// ---- Initialisation ----
-setupControls();
-loadPresetsFromStorage();
-loadBackgroundImageFromStorage();
-setupAutoSaveBackgroundImage();
-loadQRState();
+function clearBackgroundImage() {
+  backgroundImageUrl = '';
+  document.getElementById('backgroundImageOverlay').style.display = 'none';
+  document.getElementById('backgroundImageUrl').value = '';
+  localStorage.removeItem('djJUL_backgroundImage');
+  showToast('info', 'Image de fond effacée');
+}
 
-// ---- Ticker ----
+function loadBackgroundImageFromStorage() {
+  const url = localStorage.getItem('djJUL_backgroundImage');
+  if (url) {
+    document.getElementById('backgroundImageUrl').value = url;
+    backgroundImageUrl = url;
+    document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
+    document.getElementById('backgroundImageOverlay').style.display = 'block';
+  }
+}
+
+function setupAutoSaveBackgroundImage() {
+  const urlInput = document.getElementById('backgroundImageUrl');
+  if (urlInput) {
+    urlInput.addEventListener('change', function() {
+      const url = this.value.trim();
+      if (url) {
+        const img = new Image();
+        img.onload = function() {
+          backgroundImageUrl = url;
+          document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
+          document.getElementById('backgroundImageOverlay').style.display = 'block';
+          localStorage.setItem('djJUL_backgroundImage', url);
+          showToast('success', 'Image de fond sauvegardée');
+        };
+        img.onerror = function() {
+          showToast('error', 'Image introuvable. Vérifiez l\'URL');
+        };
+        img.src = url;
+      }
+    });
+    let saveTimeout;
+    urlInput.addEventListener('input', function() {
+      clearTimeout(saveTimeout);
+      const url = this.value.trim();
+      if (url) {
+        saveTimeout = setTimeout(() => {
+          const img = new Image();
+          img.onload = function() {
+            backgroundImageUrl = url;
+            document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
+            document.getElementById('backgroundImageOverlay').style.display = 'block';
+            localStorage.setItem('djJUL_backgroundImage', url);
+            showToast('success', 'Image de fond sauvegardée');
+          };
+          img.onerror = function() {
+            // Ne pas afficher d'erreur à chaque frappe
+          };
+          img.src = url;
+        }, 800);
+      }
+    });
+  }
+}
+
+// ---- Ticker avec chunks ----
+function updateTickerChunks() {
+  const track = document.getElementById('tickerTrack');
+  if (!track) return;
+  
+  track.innerHTML = '';
+  
+  if (!tickerActive) {
+    track.classList.remove('animating');
+    return;
+  }
+  
+  const text = document.getElementById('tickerText').value || '🎵 DJ JUL - Live en direct !';
+  const color = document.getElementById('tickerColor').value || '#9333ea';
+  const font = document.getElementById('tickerFont').value || 'Inter';
+  const size = parseInt(document.getElementById('tickerSize').value) || 32;
+  const speed = parseInt(document.getElementById('tickerSpeed').value) || 15;
+  
+  const testSpan = document.createElement('span');
+  testSpan.style.visibility = 'hidden';
+  testSpan.style.position = 'absolute';
+  testSpan.style.whiteSpace = 'nowrap';
+  testSpan.style.fontSize = size + 'px';
+  testSpan.style.fontFamily = `'${font}', sans-serif`;
+  testSpan.textContent = text + '  •  ';
+  document.body.appendChild(testSpan);
+  
+  const chunkWidth = testSpan.offsetWidth;
+  document.body.removeChild(testSpan);
+  
+  const screenWidth = window.innerWidth || 1920;
+  const chunksNeeded = Math.ceil((screenWidth * 2) / chunkWidth) + 2;
+  
+  for (let i = 0; i < chunksNeeded; i++) {
+    const chunk = document.createElement('span');
+    chunk.className = 'ticker-chunk';
+    chunk.textContent = text + '  •  ';
+    chunk.style.color = color;
+    chunk.style.fontSize = size + 'px';
+    chunk.style.fontFamily = `'${font}', sans-serif`;
+    track.appendChild(chunk);
+  }
+  
+  track.style.setProperty('--duration', speed + 's');
+  track.classList.add('animating');
+  
+  document.getElementById('tickerText').value = text;
+  document.getElementById('tickerColor').value = color;
+  document.getElementById('tickerColorHex').value = color;
+  document.getElementById('tickerFont').value = font;
+  document.getElementById('tickerSize').value = size;
+  document.getElementById('tickerSizeDisplay').innerText = size;
+  document.getElementById('tickerSpeed').value = speed;
+  document.getElementById('tickerSpeedDisplay').innerText = speed;
+}
+
 function applyTickerToUI(settings) {
   const container = document.getElementById('tickerContainer');
   const active = settings.active || false;
@@ -2964,349 +2767,67 @@ window.toggleTicker = async function() {
   showToast('info', newActive ? 'Bandeau activé.' : 'Bandeau désactivé.');
 };
 
-// ================================================================
-// FONCTIONS DE L'INTERFACE
-// ================================================================
-
-// ---- Alert ----
-function showAlert(type, title, message) {
-  const box = document.getElementById('alertBox');
-  const msg = document.getElementById('alertMsg');
-  box.className = `p-3 rounded-xl border text-xs flex items-center justify-between ${type === 'error' ? 'bg-brand-red/10 border-brand-red/30 text-brand-red' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'}`;
-  msg.innerHTML = `<strong>${title}:</strong> ${message}`;
-  box.classList.remove('hidden');
-  setTimeout(() => box.classList.add('hidden'), 5000);
-}
-window.hideAlert = function() { document.getElementById('alertBox').classList.add('hidden'); };
-
-// ---- Switch Tab ----
-window.switchTab = function(tab) {
-  document.querySelectorAll('[id^="view-"]').forEach(el => el.classList.add('hidden'));
-  const inactive = ['text-gray-400', 'hover:bg-white/5', 'hover:text-white'];
-  const active = ['bg-brand-purple/10', 'text-brand-purple'];
-  document.querySelectorAll('.nav-btn').forEach(btn => {
-    btn.classList.remove(...active);
-    btn.classList.add(...inactive);
-  });
-  const tabMap = {
-    reservations: 'tab-reservations',
-    'create-event': 'tab-create-event',
-    events: 'tab-events',
-    reactions: 'tab-reactions',
-    soundboard: 'tab-soundboard',
-    piano: 'tab-piano',
-    messages: 'tab-messages'
-  };
-  const target = document.getElementById(tabMap[tab]);
-  if (target) {
-    target.classList.remove(...inactive);
-    target.classList.add(...active);
+// ---- QR Code ----
+function toggleQRCode() {
+  qrActive = !qrActive;
+  const overlay = document.getElementById('qrOverlay');
+  const btn = document.getElementById('qrToggleBtn');
+  
+  if (qrActive) {
+    overlay.classList.remove('hidden');
+    btn.innerText = 'Désactiver';
+    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white border border-green-500/40';
+    updateQRSize();
+  } else {
+    overlay.classList.add('hidden');
+    btn.innerText = 'Activer';
+    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white border border-red-500/40';
   }
-  const viewMap = {
-    reservations: 'view-reservations',
-    'create-event': 'view-create-event',
-    events: 'view-events',
-    reactions: 'view-reactions',
-    soundboard: 'view-soundboard',
-    piano: 'view-piano',
-    messages: 'view-messages'
-  };
-  const view = document.getElementById(viewMap[tab]);
-  if (view) view.classList.remove('hidden');
-  const titles = {
-    reservations: 'Gestion des Réservations',
-    'create-event': 'Créer un Événement',
-    events: 'Gérer les Événements',
-    reactions: 'Mur de Réactions Live',
-    soundboard: 'Soundboard',
-    piano: 'Piano / Synthé',
-    messages: 'Messages reçus'
-  };
-  document.getElementById('pageTitle').innerText = titles[tab] || 'Admin';
-  if (tab === 'soundboard') renderSoundboard();
-  if (tab === 'piano') {
-    if (!document.getElementById('pianoKeys').children.length) buildPiano();
-    setOctave(3);
-    if (!synthContext) {
-      synthContext = new (window.AudioContext || window.webkitAudioContext)();
-      initEffectsBus();
-    }
+  localStorage.setItem('djJUL_qrActive', JSON.stringify(qrActive));
+  showToast('info', qrActive ? 'QR Code activé' : 'QR Code désactivé');
+}
+
+function updateQRSize() {
+  const size = document.getElementById('qrSize').value;
+  const overlay = document.getElementById('qrOverlay');
+  const img = document.getElementById('qrImage');
+  
+  if (overlay && !overlay.classList.contains('hidden')) {
+    overlay.style.width = size + 'px';
+    overlay.style.height = size + 'px';
+    img.style.width = size + 'px';
+    img.style.height = size + 'px';
   }
-  if (tab === 'reactions') {
-    loadCameraDevices();
-    loadQRState();
-    // Mettre à jour la taille du QR
-    document.getElementById('qrSize').addEventListener('input', updateQRSize);
+  document.getElementById('qrSizeDisplay').innerText = size + 'px';
+  localStorage.setItem('djJUL_qrSize', size);
+}
+
+function loadQRState() {
+  const savedActive = localStorage.getItem('djJUL_qrActive');
+  const savedSize = localStorage.getItem('djJUL_qrSize');
+  
+  if (savedActive !== null) {
+    qrActive = JSON.parse(savedActive);
   }
-};
-
-// ---- Gestion réservations ----
-window.filterReservations = function(status) {
-  currentFilter = status;
-  ['pending','approved','rejected','all'].forEach(s => {
-    const btn = document.getElementById(`filter-${s}`);
-    if (s === status) btn.className = 'px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-all bg-brand-purple text-white';
-    else btn.className = 'px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-all text-gray-400 hover:text-white';
-  });
-  renderReservations();
-};
-
-function renderReservations() {
-  const container = document.getElementById('reservationsList');
-  container.innerHTML = '';
-  const filtered = reservationsData.filter(r => currentFilter === 'all' || r.status === currentFilter);
-  if (!filtered.length) { container.innerHTML = `<div class="text-xs text-gray-500 py-4 text-center bg-brand-dark rounded-2xl border border-white/5">Aucune réservation.</div>`; return; }
-  filtered.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
-  filtered.forEach(res => {
-    const badge = res.status === 'approved' ? 'Validée' : res.status === 'rejected' ? 'Refusée' : 'En attente';
-    const color = res.status === 'approved' ? 'green' : res.status === 'rejected' ? 'brand-red' : 'amber';
-    const namesHtml = (res.names||[]).map((n,i) => `<span class="inline-block bg-white/5 px-1.5 py-0.5 rounded text-[10px] text-gray-300 mr-1 mb-0.5">${i+1}. ${n}</span>`).join('');
-    const card = document.createElement('div');
-    card.className = 'bg-brand-dark border border-white/5 rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hover:border-white/10 transition-colors';
-    card.innerHTML = `
-      <div class="space-y-1 flex-1">
-        <div class="flex items-center gap-2">
-          <span class="text-[10px] font-mono text-brand-purple">${res.eventDate}</span>
-          <h4 class="text-sm font-bold text-white">${res.eventName}</h4>
-          <span class="px-2 py-0.5 bg-${color}-500/10 text-${color === 'brand-red' ? 'brand-red' : color}-400 border border-${color}-500/30 rounded-full text-[9px] font-bold uppercase">${badge}</span>
-        </div>
-        <div class="text-[10px] text-gray-400 space-y-0.5">
-          <p><strong class="text-white">Email :</strong> ${res.buyerEmail}</p>
-          <p><strong class="text-white">Zone :</strong> <span class="uppercase font-mono text-brand-purple">${res.zone}</span> (${res.quantity} billet${res.quantity>1?'s':''})</p>
-          <div><strong class="text-white">Participants :</strong> <div class="mt-0.5">${namesHtml}</div></div>
-        </div>
-      </div>
-      <div class="flex items-center gap-2 w-full md:w-auto justify-end">
-        ${res.status !== 'approved' ? `<button onclick="updateReservationStatus('${res.id}','approved')" class="px-3 py-1.5 bg-green-500/20 hover:bg-green-500 text-green-400 hover:text-white border border-green-500/40 text-[10px] font-bold rounded-xl transition-all">Valider</button>` : ''}
-        ${res.status !== 'rejected' ? `<button onclick="updateReservationStatus('${res.id}','rejected')" class="px-3 py-1.5 bg-brand-red/20 hover:bg-brand-red text-brand-red hover:text-white border border-brand-red/40 text-[10px] font-bold rounded-xl transition-all">Refuser</button>` : ''}
-      </div>
-    `;
-    container.appendChild(card);
-  });
+  if (savedSize !== null) {
+    document.getElementById('qrSize').value = savedSize;
+    document.getElementById('qrSizeDisplay').innerText = savedSize + 'px';
+  }
+  
+  const overlay = document.getElementById('qrOverlay');
+  const btn = document.getElementById('qrToggleBtn');
+  
+  if (qrActive) {
+    overlay.classList.remove('hidden');
+    btn.innerText = 'Désactiver';
+    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white border border-green-500/40';
+    updateQRSize();
+  } else {
+    overlay.classList.add('hidden');
+    btn.innerText = 'Activer';
+    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white border border-red-500/40';
+  }
 }
-
-window.updateReservationStatus = async function(id, status) {
-  const res = reservationsData.find(r => r.id === id);
-  if (!res) return;
-  try {
-    if (status === 'approved' && res.status === 'pending') {
-      const evt = eventsData.find(e => e.id === res.eventId);
-      if (evt) {
-        const zone = res.zone;
-        const avail = evt.seats?.[zone]?.available ?? 0;
-        if (avail < res.quantity) { showAlert('error','Erreur','Plus assez de places.'); return; }
-        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').doc(evt.id).update({
-          [`seats.${zone}.available`]: Math.max(0, avail - res.quantity)
-        });
-      }
-    }
-    if (status === 'rejected' && res.status === 'approved') {
-      const evt = eventsData.find(e => e.id === res.eventId);
-      if (evt) {
-        const zone = res.zone;
-        const avail = evt.seats?.[zone]?.available ?? 0;
-        const total = evt.seats?.[zone]?.total ?? avail;
-        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').doc(evt.id).update({
-          [`seats.${zone}.available`]: Math.min(total, avail + res.quantity)
-        });
-      }
-    }
-    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('reservations').doc(id).update({ status });
-    showToast('success', 'Réservation mise à jour.');
-  } catch(err) { console.error(err); showAlert('error','Erreur','Échec mise à jour.'); }
-};
-
-// ---- Gestion événements ----
-window.handleCreateEvent = async function(e) {
-  e.preventDefault();
-  if (!auth.currentUser) return;
-  const name = document.getElementById('newEventName').value.trim();
-  const date = document.getElementById('newEventDate').value;
-  const location = document.getElementById('newEventLocation').value.trim();
-  const description = document.getElementById('newEventDesc').value.trim();
-  const vipCap = parseInt(document.getElementById('vipCapacity').value) || 0;
-  const vipPr = parseFloat(document.getElementById('vipPrice').value) || 0.10;
-  const fosseCap = parseInt(document.getElementById('fosseCapacity').value) || 0;
-  const fossePr = parseFloat(document.getElementById('fossePrice').value) || 0;
-  const tribuneCap = parseInt(document.getElementById('tribuneCapacity').value) || 0;
-  const tribunePr = parseFloat(document.getElementById('tribunePrice').value) || 0;
-  try {
-    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').add({
-      name, date, location, description,
-      seats: { vip: { total: vipCap, available: vipCap }, fosse: { total: fosseCap, available: fosseCap }, tribune: { total: tribuneCap, available: tribuneCap } },
-      prices: { vip: vipPr, fosse: fossePr, tribune: tribunePr },
-      createdAt: firebase.firestore.FieldValue.serverTimestamp()
-    });
-    showToast('success', 'Événement créé !');
-    e.target.reset();
-    window.switchTab('events');
-  } catch(err) { console.error(err); showAlert('error','Erreur','Échec création.'); }
-};
-
-function renderEvents() {
-  const container = document.getElementById('eventsList');
-  container.innerHTML = '';
-  if (!eventsData.length) { container.innerHTML = `<div class="text-xs text-gray-500 py-4 text-center bg-brand-dark rounded-2xl border border-white/5">Aucun événement.</div>`; return; }
-  eventsData.sort((a,b) => new Date(a.date) - new Date(b.date)).forEach(evt => {
-    const vip = evt.seats?.vip || { available:0, total:0 };
-    const fosse = evt.seats?.fosse || { available:0, total:0 };
-    const tribune = evt.seats?.tribune || { available:0, total:0 };
-    const vipSold = Math.max(0, vip.total - vip.available);
-    const fosseSold = Math.max(0, fosse.total - fosse.available);
-    const tribuneSold = Math.max(0, tribune.total - tribune.available);
-    const card = document.createElement('div');
-    card.className = 'bg-brand-dark border border-white/5 rounded-2xl p-4 flex flex-col items-start gap-3';
-    card.innerHTML = `
-      <div class="flex items-start justify-between w-full">
-        <div class="space-y-1">
-          <div class="flex items-center gap-2"><span class="text-[10px] font-mono px-2 py-0.5 bg-white/5 text-gray-300 rounded-full">${evt.date}</span><h4 class="text-base font-bold text-white">${evt.name}</h4></div>
-          <p class="text-[10px] text-gray-400"><i class="fas fa-location-dot text-brand-red mr-1"></i> ${evt.location}</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <button onclick="openEditModal('${evt.id}')" class="px-2 py-1 bg-white/5 hover:bg-white/10 text-white text-[10px] font-semibold rounded-lg transition-colors"><i class="fas fa-pen"></i></button>
-          <button onclick="promptDeleteEvent('${evt.id}')" class="px-2 py-1 bg-brand-red/10 hover:bg-brand-red text-brand-red hover:text-white text-[10px] font-semibold rounded-lg transition-colors"><i class="fas fa-trash"></i></button>
-        </div>
-      </div>
-      <div class="w-full border-t border-white/5 pt-3">
-        <h5 class="text-[9px] font-mono text-brand-purple uppercase tracking-wider mb-2">État des places</h5>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div class="bg-brand-black p-2 rounded-xl border border-white/10"><span class="text-[10px] font-bold text-white mb-1 block"><i class="fas fa-crown text-yellow-500 mr-1"></i> VIP</span><div class="text-[9px] text-gray-400 space-y-0.5 font-mono"><div>Réservées: <span class="text-white">${vipSold}</span></div><div>Dispo: <span class="text-emerald-400">${vip.available}</span></div><div>Total: ${vip.total}</div></div></div>
-          <div class="bg-brand-black p-2 rounded-xl border border-white/10"><span class="text-[10px] font-bold text-white mb-1 block"><i class="fas fa-users text-brand-red mr-1"></i> Fosse</span><div class="text-[9px] text-gray-400 space-y-0.5 font-mono"><div>Réservées: <span class="text-white">${fosseSold}</span></div><div>Dispo: <span class="text-emerald-400">${fosse.available}</span></div><div>Total: ${fosse.total}</div></div></div>
-          <div class="bg-brand-black p-2 rounded-xl border border-white/10"><span class="text-[10px] font-bold text-white mb-1 block"><i class="fas fa-chair text-brand-purple mr-1"></i> Tribune</span><div class="text-[9px] text-gray-400 space-y-0.5 font-mono"><div>Réservées: <span class="text-white">${tribuneSold}</span></div><div>Dispo: <span class="text-emerald-400">${tribune.available}</span></div><div>Total: ${tribune.total}</div></div></div>
-        </div>
-      </div>
-    `;
-    container.appendChild(card);
-  });
-}
-
-// ---- Réactions ----
-function listenToRealtimeReactions() {
-  const ref = rtdb.ref(`${appId}/reactions`);
-  ref.on('value', snap => {
-    const data = snap.val();
-    if (data) {
-      const keys = Object.keys(data);
-      if (keys.length) {
-        const last = data[keys[keys.length-1]];
-        if (last && last.t) {
-          const count = last.burst || 5;
-          for (let i=0; i<count; i++) {
-            setTimeout(() => {
-              const x = last.x !== undefined ? (last.x + Math.random()*20 - 10) : (Math.floor(Math.random()*75)+10);
-              spawnReactionEmoji(last.t, Math.max(5, Math.min(95, x)));
-            }, i*60);
-          }
-        }
-      }
-    }
-  });
-  ref.on('child_added', snap => {
-    const data = snap.val();
-    if (data && data.t) {
-      const count = data.burst || 5;
-      for (let i=0; i<count; i++) {
-        setTimeout(() => {
-          const x = data.x !== undefined ? (data.x + Math.random()*20 - 10) : (Math.floor(Math.random()*75)+10);
-          spawnReactionEmoji(data.t, Math.max(5, Math.min(95, x)));
-        }, i*60);
-      }
-    }
-  });
-}
-function spawnReactionEmoji(emoji, xPercent) {
-  const stage = document.getElementById('emojiLayer');
-  const create = () => {
-    const el = document.createElement('div');
-    el.className = 'live-floating-emoji';
-    el.innerText = emoji;
-    el.style.left = `${xPercent}%`;
-    el.style.setProperty('--start-x', (Math.random()*30-15)+'px');
-    el.style.setProperty('--drift', (Math.random()*160-80)+'px');
-    el.style.setProperty('--start-rot', (Math.random()*30-15)+'deg');
-    el.style.setProperty('--rot', (Math.random()*90-45)+'deg');
-    el.style.bottom = `-${30 + Math.floor(Math.random()*60)}px`;
-    setTimeout(() => el.remove(), 3200);
-    return el;
-  };
-  if (stage) stage.appendChild(create());
-}
-function updateReactionStatusUI(active) {
-  const label = document.getElementById('reactionStatusLabel');
-  if (active) { label.innerText = 'EN DIRECT'; label.className = 'text-[10px] font-bold font-mono text-emerald-400 uppercase animate-pulse'; }
-  else { label.innerText = 'HORS LIGNE'; label.className = 'text-[10px] font-bold font-mono text-brand-red uppercase'; }
-}
-window.toggleReactionStatus = async function(active) {
-  if (!auth.currentUser) return;
-  try {
-    const refDoc = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('reactionState');
-    await refDoc.set({ active, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
-    const rtdbRef = rtdb.ref(`${appId}/reactions`);
-    if (!active) await rtdbRef.remove();
-    updateReactionStatusUI(active);
-    showToast('info', active ? 'Mur de réactions ACTIF' : 'Mur de réactions DÉSACTIVÉ');
-  } catch(err) { console.error(err); }
-};
-
-// ---- Messages ----
-function renderMessages() {
-  const container = document.getElementById('messagesList');
-  container.innerHTML = '';
-  if (!messagesData.length) { container.innerHTML = `<div class="text-xs text-gray-500 py-4 text-center bg-brand-dark rounded-2xl border border-white/5">Aucun message.</div>`; return; }
-  messagesData.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0)).forEach(msg => {
-    const date = msg.createdAt?.seconds ? new Date(msg.createdAt.seconds*1000).toLocaleString('fr-FR') : 'Date inconnue';
-    const isRead = msg.read === true;
-    const card = document.createElement('div');
-    card.className = `bg-brand-dark border ${isRead ? 'border-white/5' : 'border-brand-purple/40'} rounded-2xl p-4 flex flex-col gap-3 transition-colors hover:border-white/20 relative max-w-full overflow-hidden`;
-    if (!isRead) {
-      const badge = document.createElement('span');
-      badge.className = 'absolute top-2 right-2 px-2 py-0.5 bg-brand-red text-white text-[9px] font-bold uppercase rounded-full tracking-wider animate-pulse';
-      badge.textContent = 'Nouveau';
-      card.appendChild(badge);
-    }
-    const left = document.createElement('div');
-    left.className = 'flex flex-col md:flex-row md:items-start justify-between gap-3 w-full max-w-full overflow-hidden';
-    const content = document.createElement('div');
-    content.className = 'space-y-1 flex-1 min-w-0 max-w-full overflow-hidden';
-    const meta = document.createElement('div');
-    meta.className = 'flex items-center gap-2 flex-wrap';
-    const dateSpan = document.createElement('span'); dateSpan.className = 'text-[10px] font-mono text-gray-400'; dateSpan.textContent = date;
-    const nameSpan = document.createElement('span'); nameSpan.className = 'text-[10px] font-bold text-white'; nameSpan.textContent = msg.name;
-    const emailSpan = document.createElement('span'); emailSpan.className = 'text-[10px] text-brand-purple'; emailSpan.textContent = msg.email;
-    meta.append(dateSpan, nameSpan, emailSpan);
-    const subj = document.createElement('h4'); subj.className = 'text-sm font-semibold text-white'; subj.textContent = msg.subject;
-    const msgP = document.createElement('p'); msgP.className = 'text-[10px] text-gray-400 whitespace-pre-wrap break-words overflow-hidden max-w-full'; msgP.textContent = msg.message;
-    content.append(meta, subj, msgP);
-    const btns = document.createElement('div');
-    btns.className = 'flex items-center gap-2 w-full md:w-auto justify-end md:justify-start flex-shrink-0';
-    const copy = document.createElement('button'); copy.className = 'px-2 py-1 bg-white/5 hover:bg-brand-purple/20 text-gray-400 hover:text-white text-[10px] font-semibold rounded-lg transition-colors border border-white/10 flex items-center gap-1'; copy.innerHTML = '<i class="fas fa-copy"></i>'; copy.onclick = () => copyEmail(msg.email);
-    const del = document.createElement('button'); del.className = 'px-2 py-1 bg-brand-red/10 hover:bg-brand-red text-brand-red hover:text-white text-[10px] font-semibold rounded-lg transition-colors border border-brand-red/30'; del.innerHTML = '<i class="fas fa-trash"></i>'; del.onclick = () => deleteMessage(msg.id);
-    btns.append(copy, del);
-    left.append(content, btns);
-    card.appendChild(left);
-    container.appendChild(card);
-  });
-}
-function updateUnreadBadge() {
-  const unread = messagesData.filter(m => !m.read).length;
-  const badge = document.getElementById('unreadBadge');
-  const display = document.getElementById('unreadCountDisplay');
-  if (unread > 0) { badge.innerText = unread; badge.classList.remove('hidden'); display.innerText = `${unread} non lus`; }
-  else { badge.classList.add('hidden'); display.innerText = '0 non lus'; }
-}
-window.copyEmail = function(email) {
-  navigator.clipboard.writeText(email).then(() => showToast('success', 'Email copié')).catch(() => {
-    const ta = document.createElement('textarea'); ta.value = email; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
-    showToast('success', 'Email copié');
-  });
-};
-window.deleteMessage = async function(id) {
-  if (!confirm('Supprimer ce message ?')) return;
-  try {
-    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('messages').doc(id).delete();
-    showToast('success', 'Message supprimé');
-  } catch(err) { console.error(err); showAlert('error','Erreur','Échec suppression.'); }
-};
 
 // ---- Caméra ----
 window.toggleCamera = async function() {
@@ -3361,7 +2882,299 @@ async function loadCameraDevices() {
   } catch(err) { console.error(err); }
 }
 
-// ---- Soundboard ----
+// ---- Réactions Firebase ----
+function listenToRealtimeReactions() {
+  const ref = rtdb.ref(`${appId}/reactions`);
+  ref.on('value', snap => {
+    const data = snap.val();
+    if (data) {
+      const keys = Object.keys(data);
+      if (keys.length) {
+        const last = data[keys[keys.length-1]];
+        if (last && last.t) {
+          const count = last.burst || 5;
+          for (let i=0; i<count; i++) {
+            setTimeout(() => {
+              const x = last.x !== undefined ? (last.x + Math.random()*20 - 10) : (Math.floor(Math.random()*75)+10);
+              spawnReactionEmoji(last.t, Math.max(5, Math.min(95, x)));
+            }, i*60);
+          }
+        }
+      }
+    }
+  });
+  ref.on('child_added', snap => {
+    const data = snap.val();
+    if (data && data.t) {
+      const count = data.burst || 5;
+      for (let i=0; i<count; i++) {
+        setTimeout(() => {
+          const x = data.x !== undefined ? (data.x + Math.random()*20 - 10) : (Math.floor(Math.random()*75)+10);
+          spawnReactionEmoji(data.t, Math.max(5, Math.min(95, x)));
+        }, i*60);
+      }
+    }
+  });
+}
+
+function spawnReactionEmoji(emoji, xPercent) {
+  const stage = document.getElementById('emojiLayer');
+  const create = () => {
+    const el = document.createElement('div');
+    el.className = 'live-floating-emoji';
+    el.innerText = emoji;
+    el.style.left = `${xPercent}%`;
+    el.style.setProperty('--start-x', (Math.random()*30-15)+'px');
+    el.style.setProperty('--drift', (Math.random()*160-80)+'px');
+    el.style.setProperty('--start-rot', (Math.random()*30-15)+'deg');
+    el.style.setProperty('--rot', (Math.random()*90-45)+'deg');
+    el.style.bottom = `-${30 + Math.floor(Math.random()*60)}px`;
+    setTimeout(() => el.remove(), 3200);
+    return el;
+  };
+  if (stage) stage.appendChild(create());
+}
+
+function updateReactionStatusUI(active) {
+  const label = document.getElementById('reactionStatusLabel');
+  if (active) { label.innerText = 'EN DIRECT'; label.className = 'text-[10px] font-bold font-mono text-emerald-400 uppercase animate-pulse'; }
+  else { label.innerText = 'HORS LIGNE'; label.className = 'text-[10px] font-bold font-mono text-brand-red uppercase'; }
+}
+
+window.toggleReactionStatus = async function(active) {
+  if (!auth.currentUser) return;
+  try {
+    const refDoc = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('reactionState');
+    await refDoc.set({ active, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    const rtdbRef = rtdb.ref(`${appId}/reactions`);
+    if (!active) await rtdbRef.remove();
+    updateReactionStatusUI(active);
+    showToast('info', active ? 'Mur de réactions ACTIF' : 'Mur de réactions DÉSACTIVÉ');
+  } catch(err) { console.error(err); }
+};
+
+// ---- Plein écran réactions ----
+function openFullscreenReactions() {
+  if (fullscreenWindow && !fullscreenWindow.closed) {
+    fullscreenWindow.focus();
+    return;
+  }
+
+  const bgUrl = backgroundImageUrl || localStorage.getItem('djJUL_backgroundImage') || '';
+  const cameraDeviceId = document.getElementById('cameraSelect').value || '';
+  const tickerText = document.getElementById('tickerText').value || '🎵 DJ JUL - Live en direct !';
+  const tickerColor = document.getElementById('tickerColor').value || '#9333ea';
+  const tickerFont = document.getElementById('tickerFont').value || 'Inter';
+  const tickerSize = document.getElementById('tickerSize').value || 32;
+  const tickerSpeed = document.getElementById('tickerSpeed').value || 15;
+  const qrEnabled = qrActive;
+
+  const doc = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DJ JUL - Réactions en direct</title>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"><\/script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"><\/script>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { background: #08080a; overflow: hidden; height: 100vh; width: 100vw; }
+    #reactionStage { position: relative; width: 100vw; height: 100vh; background: #08080a; overflow: hidden; }
+    #backgroundImageOverlay { position: absolute; inset: 0; z-index: 1; background-size: cover; background-position: center; opacity: 1; display: ${bgUrl ? 'block' : 'none'}; background-image: url('${bgUrl}'); }
+    #cameraVideo { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 10; opacity: 1; pointer-events: none; display: none; }
+    #cameraOverlay { position: absolute; inset: 0; z-index: 11; background: rgba(0,0,0,0.15); pointer-events: none; display: none; }
+    #tickerContainer { overflow: hidden; width: 100%; position: relative; z-index: 20; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; display: ${tickerActive ? 'block' : 'none'}; }
+    .ticker-track { display: flex; white-space: nowrap; will-change: transform; animation: none; }
+    .ticker-track.animating { animation: tickerScrollChunks var(--duration, 15s) linear infinite; }
+    .ticker-chunk { display: inline-block; white-space: nowrap; padding-right: 30px; flex-shrink: 0; will-change: transform; }
+    @keyframes tickerScrollChunks { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+    #emojiLayer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 30; }
+    .live-floating-emoji { position: absolute; bottom: -30px; pointer-events: none; animation: cloudFloatAnimation 3.2s cubic-bezier(0.1, 0.8, 0.3, 1) forwards; font-size: 3.2rem; filter: drop-shadow(0 0 12px rgba(147,51,234,0.6)); user-select: none; z-index: 30; }
+    @keyframes cloudFloatAnimation { 0% { transform: translate(var(--start-x), 0) scale(0.5) rotate(var(--start-rot)); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(calc(var(--start-x) + var(--drift)), -105vh) scale(1.1) rotate(var(--rot)); opacity: 0; } }
+    #statusMsg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 5; color: #666; text-align: center; font-size: 1.2rem; pointer-events: none; display: none; }
+    .qr-code-overlay {
+        position: absolute;
+        bottom: 20px;
+        right: 20px;
+        z-index: 25;
+        opacity: 0.85;
+        border-radius: 12px;
+        background: rgba(0,0,0,0.6);
+        padding: 8px;
+        backdrop-filter: blur(4px);
+        border: 1px solid rgba(255,255,255,0.1);
+        transition: opacity 0.3s ease;
+        pointer-events: none;
+        display: ${qrEnabled ? 'block' : 'none'};
+    }
+    .qr-code-overlay img {
+        display: block;
+        width: ${qrEnabled ? document.getElementById('qrSize').value + 'px' : '120px'};
+        height: ${qrEnabled ? document.getElementById('qrSize').value + 'px' : '120px'};
+        border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div id="reactionStage">
+    <div id="backgroundImageOverlay"></div>
+    <video id="cameraVideo" autoplay playsinline muted></video>
+    <div id="cameraOverlay"></div>
+    <div id="statusMsg"><i class="fas fa-camera"></i><span id="statusText">Activation de la caméra...</span></div>
+    <div id="tickerContainer"><div class="ticker-track" id="tickerTrack"></div></div>
+    <div class="qr-code-overlay" id="qrOverlay"><img id="qrImage" src="qrcode.png" alt="QR Code"></div>
+    <div id="emojiLayer"></div>
+  </div>
+  <script>
+    const bgUrl = '${bgUrl}';
+    const tickerActive = ${tickerActive};
+    const cameraDeviceId = '${cameraDeviceId}';
+    const appId = window.opener.appId || 'default-dj-app';
+    const tickerText = '${tickerText.replace(/'/g, "\\'")}';
+    const tickerColor = '${tickerColor}';
+    const tickerFont = '${tickerFont}';
+    const tickerSize = ${tickerSize};
+    const tickerSpeed = ${tickerSpeed};
+    const qrEnabled = ${qrEnabled};
+
+    if (bgUrl) {
+      document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + bgUrl + ')';
+      document.getElementById('backgroundImageOverlay').style.display = 'block';
+    }
+
+    if (tickerActive) {
+      const container = document.getElementById('tickerContainer');
+      container.style.display = 'block';
+      const track = document.getElementById('tickerTrack');
+      
+      const testSpan = document.createElement('span');
+      testSpan.style.visibility = 'hidden';
+      testSpan.style.position = 'absolute';
+      testSpan.style.whiteSpace = 'nowrap';
+      testSpan.style.fontSize = tickerSize + 'px';
+      testSpan.style.fontFamily = "'" + tickerFont + "', sans-serif";
+      testSpan.textContent = tickerText + '  •  ';
+      document.body.appendChild(testSpan);
+      
+      const chunkWidth = testSpan.offsetWidth;
+      document.body.removeChild(testSpan);
+      
+      const screenWidth = window.innerWidth || 1920;
+      const chunksNeeded = Math.ceil((screenWidth * 2) / chunkWidth) + 2;
+      
+      for (let i = 0; i < chunksNeeded; i++) {
+        const chunk = document.createElement('span');
+        chunk.className = 'ticker-chunk';
+        chunk.textContent = tickerText + '  •  ';
+        chunk.style.color = tickerColor;
+        chunk.style.fontSize = tickerSize + 'px';
+        chunk.style.fontFamily = "'" + tickerFont + "', sans-serif";
+        track.appendChild(chunk);
+      }
+      
+      track.style.setProperty('--duration', tickerSpeed + 's');
+      track.classList.add('animating');
+    }
+
+    if (!qrEnabled) {
+      document.getElementById('qrOverlay').style.display = 'none';
+    }
+
+    const video = document.getElementById('cameraVideo');
+    const overlay = document.getElementById('cameraOverlay');
+
+    if (cameraDeviceId) {
+      navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cameraDeviceId } } })
+        .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlay.style.display = 'block'; })
+        .catch(err => { 
+          navigator.mediaDevices.getUserMedia({ video: true })
+            .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlay.style.display = 'block'; })
+            .catch(err2 => { /* Caméra désactivée */ });
+        });
+    } else {
+      navigator.mediaDevices.getUserMedia({ video: true })
+        .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlay.style.display = 'block'; })
+        .catch(err => { /* Caméra désactivée */ });
+    }
+
+    const firebaseConfig = { apiKey: "AIzaSyDsFJ1BBwnXSzSqoO2tyxVq5OwO-YmqmqU", authDomain: "djjul-71d38.firebaseapp.com", projectId: "djjul-71d38", storageBucket: "djjul-71d38.firebasestorage.app", messagingSenderId: "528869830504", appId: "1:528869830504:web:e5bc8e25655901629830dd", databaseURL: "https://djjul-71d38-default-rtdb.firebaseio.com" };
+    firebase.initializeApp(firebaseConfig);
+    const rtdb = firebase.database();
+
+    function spawnReactionEmoji(emoji, xPercent) {
+      const layer = document.getElementById('emojiLayer');
+      if (!layer) return;
+      const el = document.createElement('div');
+      el.className = 'live-floating-emoji';
+      el.innerText = emoji;
+      el.style.left = xPercent + '%';
+      el.style.setProperty('--start-x', (Math.random()*30-15)+'px');
+      el.style.setProperty('--drift', (Math.random()*160-80)+'px');
+      el.style.setProperty('--start-rot', (Math.random()*30-15)+'deg');
+      el.style.setProperty('--rot', (Math.random()*90-45)+'deg');
+      el.style.bottom = '-' + (30 + Math.floor(Math.random()*60)) + 'px';
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 3200);
+    }
+
+    const ref = rtdb.ref(appId + '/reactions');
+    ref.on('child_added', snap => {
+      const data = snap.val();
+      if (data && data.t) {
+        const count = data.burst || 5;
+        for (let i = 0; i < count; i++) {
+          setTimeout(() => {
+            const x = data.x !== undefined ? (data.x + Math.random()*20 - 10) : (Math.floor(Math.random()*75)+10);
+            spawnReactionEmoji(data.t, Math.max(5, Math.min(95, x)));
+          }, i * 60);
+        }
+      }
+    });
+  <\/script>
+</body>
+</html>
+  `;
+
+  fullscreenWindow = window.open('', '_blank', 'width=' + screen.width + ',height=' + screen.height + ',menubar=no,toolbar=no,location=no,status=no');
+  if (!fullscreenWindow) {
+    showToast('error', 'Impossible d\'ouvrir la fenêtre. Autorisez les pop-ups.');
+    return;
+  }
+  fullscreenWindow.document.write(doc);
+  fullscreenWindow.document.close();
+  fullscreenWindow.focus();
+  showToast('success', 'Fenêtre de réactions ouverte.');
+}
+
+// ---- Clavier physique (piano) ----
+document.addEventListener('keydown', e => {
+  const pianoView = document.getElementById('view-piano');
+  if (pianoView.classList.contains('hidden')) return;
+  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
+  const k = e.key.toLowerCase();
+  if (k in keyMap) {
+    e.preventDefault();
+    const idx = keyMap[k];
+    if (!activeKeys.has(idx)) playNote(idx);
+  }
+});
+document.addEventListener('keyup', e => {
+  const pianoView = document.getElementById('view-piano');
+  if (pianoView.classList.contains('hidden')) return;
+  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
+  const k = e.key.toLowerCase();
+  if (k in keyMap) {
+    e.preventDefault();
+    const idx = keyMap[k];
+    releaseNote(idx);
+  }
+});
+
+// ================================================================
+// SOUNDBOARD
+// ================================================================
 const defaultColors = ['#4f46e5','#7c3aed','#9333ea','#db2777','#dc2626','#ea580c','#eab308','#65a30d','#16a34a','#0891b2','#0284c7','#6366f1','#8b5cf6','#d946ef','#ec4899','#f43f5e'];
 function getDefaultPad(index) { return { index, name: `Pad ${index+1}`, color: defaultColors[index % defaultColors.length], audioBase64: null, duration: null }; }
 
@@ -3509,9 +3322,145 @@ function stopCurrentAudio() {
   renderSoundboard();
 }
 
-window.toggleSidebar = function() {
-  document.getElementById('sidebar').classList.toggle('collapsed');
+// ---- Gestion réservations ----
+window.filterReservations = function(status) {
+  currentFilter = status;
+  ['pending','approved','rejected','all'].forEach(s => {
+    const btn = document.getElementById(`filter-${s}`);
+    if (s === status) btn.className = 'px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-all bg-brand-purple text-white';
+    else btn.className = 'px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-all text-gray-400 hover:text-white';
+  });
+  renderReservations();
 };
+
+function renderReservations() {
+  const container = document.getElementById('reservationsList');
+  container.innerHTML = '';
+  const filtered = reservationsData.filter(r => currentFilter === 'all' || r.status === currentFilter);
+  if (!filtered.length) { container.innerHTML = `<div class="text-xs text-gray-500 py-4 text-center bg-brand-dark rounded-2xl border border-white/5">Aucune réservation.</div>`; return; }
+  filtered.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
+  filtered.forEach(res => {
+    const badge = res.status === 'approved' ? 'Validée' : res.status === 'rejected' ? 'Refusée' : 'En attente';
+    const color = res.status === 'approved' ? 'green' : res.status === 'rejected' ? 'brand-red' : 'amber';
+    const namesHtml = (res.names||[]).map((n,i) => `<span class="inline-block bg-white/5 px-1.5 py-0.5 rounded text-[10px] text-gray-300 mr-1 mb-0.5">${i+1}. ${n}</span>`).join('');
+    const card = document.createElement('div');
+    card.className = 'bg-brand-dark border border-white/5 rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hover:border-white/10 transition-colors';
+    card.innerHTML = `
+      <div class="space-y-1 flex-1">
+        <div class="flex items-center gap-2">
+          <span class="text-[10px] font-mono text-brand-purple">${res.eventDate}</span>
+          <h4 class="text-sm font-bold text-white">${res.eventName}</h4>
+          <span class="px-2 py-0.5 bg-${color}-500/10 text-${color === 'brand-red' ? 'brand-red' : color}-400 border border-${color}-500/30 rounded-full text-[9px] font-bold uppercase">${badge}</span>
+        </div>
+        <div class="text-[10px] text-gray-400 space-y-0.5">
+          <p><strong class="text-white">Email :</strong> ${res.buyerEmail}</p>
+          <p><strong class="text-white">Zone :</strong> <span class="uppercase font-mono text-brand-purple">${res.zone}</span> (${res.quantity} billet${res.quantity>1?'s':''})</p>
+          <div><strong class="text-white">Participants :</strong> <div class="mt-0.5">${namesHtml}</div></div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 w-full md:w-auto justify-end">
+        ${res.status !== 'approved' ? `<button onclick="updateReservationStatus('${res.id}','approved')" class="px-3 py-1.5 bg-green-500/20 hover:bg-green-500 text-green-400 hover:text-white border border-green-500/40 text-[10px] font-bold rounded-xl transition-all">Valider</button>` : ''}
+        ${res.status !== 'rejected' ? `<button onclick="updateReservationStatus('${res.id}','rejected')" class="px-3 py-1.5 bg-brand-red/20 hover:bg-brand-red text-brand-red hover:text-white border border-brand-red/40 text-[10px] font-bold rounded-xl transition-all">Refuser</button>` : ''}
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+window.updateReservationStatus = async function(id, status) {
+  const res = reservationsData.find(r => r.id === id);
+  if (!res) return;
+  try {
+    if (status === 'approved' && res.status === 'pending') {
+      const evt = eventsData.find(e => e.id === res.eventId);
+      if (evt) {
+        const zone = res.zone;
+        const avail = evt.seats?.[zone]?.available ?? 0;
+        if (avail < res.quantity) { showAlert('error','Erreur','Plus assez de places.'); return; }
+        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').doc(evt.id).update({
+          [`seats.${zone}.available`]: Math.max(0, avail - res.quantity)
+        });
+      }
+    }
+    if (status === 'rejected' && res.status === 'approved') {
+      const evt = eventsData.find(e => e.id === res.eventId);
+      if (evt) {
+        const zone = res.zone;
+        const avail = evt.seats?.[zone]?.available ?? 0;
+        const total = evt.seats?.[zone]?.total ?? avail;
+        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').doc(evt.id).update({
+          [`seats.${zone}.available`]: Math.min(total, avail + res.quantity)
+        });
+      }
+    }
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('reservations').doc(id).update({ status });
+    showToast('success', 'Réservation mise à jour.');
+  } catch(err) { console.error(err); showAlert('error','Erreur','Échec mise à jour.'); }
+};
+
+// ---- Gestion événements ----
+window.handleCreateEvent = async function(e) {
+  e.preventDefault();
+  if (!auth.currentUser) return;
+  const name = document.getElementById('newEventName').value.trim();
+  const date = document.getElementById('newEventDate').value;
+  const location = document.getElementById('newEventLocation').value.trim();
+  const description = document.getElementById('newEventDesc').value.trim();
+  const vipCap = parseInt(document.getElementById('vipCapacity').value) || 0;
+  const vipPr = parseFloat(document.getElementById('vipPrice').value) || 0.10;
+  const fosseCap = parseInt(document.getElementById('fosseCapacity').value) || 0;
+  const fossePr = parseFloat(document.getElementById('fossePrice').value) || 0;
+  const tribuneCap = parseInt(document.getElementById('tribuneCapacity').value) || 0;
+  const tribunePr = parseFloat(document.getElementById('tribunePrice').value) || 0;
+  try {
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').add({
+      name, date, location, description,
+      seats: { vip: { total: vipCap, available: vipCap }, fosse: { total: fosseCap, available: fosseCap }, tribune: { total: tribuneCap, available: tribuneCap } },
+      prices: { vip: vipPr, fosse: fossePr, tribune: tribunePr },
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    showToast('success', 'Événement créé !');
+    e.target.reset();
+    window.switchTab('events');
+  } catch(err) { console.error(err); showAlert('error','Erreur','Échec création.'); }
+};
+
+function renderEvents() {
+  const container = document.getElementById('eventsList');
+  container.innerHTML = '';
+  if (!eventsData.length) { container.innerHTML = `<div class="text-xs text-gray-500 py-4 text-center bg-brand-dark rounded-2xl border border-white/5">Aucun événement.</div>`; return; }
+  eventsData.sort((a,b) => new Date(a.date) - new Date(b.date)).forEach(evt => {
+    const vip = evt.seats?.vip || { available:0, total:0 };
+    const fosse = evt.seats?.fosse || { available:0, total:0 };
+    const tribune = evt.seats?.tribune || { available:0, total:0 };
+    const vipSold = Math.max(0, vip.total - vip.available);
+    const fosseSold = Math.max(0, fosse.total - fosse.available);
+    const tribuneSold = Math.max(0, tribune.total - tribune.available);
+    const card = document.createElement('div');
+    card.className = 'bg-brand-dark border border-white/5 rounded-2xl p-4 flex flex-col items-start gap-3';
+    card.innerHTML = `
+      <div class="flex items-start justify-between w-full">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2"><span class="text-[10px] font-mono px-2 py-0.5 bg-white/5 text-gray-300 rounded-full">${evt.date}</span><h4 class="text-base font-bold text-white">${evt.name}</h4></div>
+          <p class="text-[10px] text-gray-400"><i class="fas fa-location-dot text-brand-red mr-1"></i> ${evt.location}</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="openEditModal('${evt.id}')" class="px-2 py-1 bg-white/5 hover:bg-white/10 text-white text-[10px] font-semibold rounded-lg transition-colors"><i class="fas fa-pen"></i></button>
+          <button onclick="promptDeleteEvent('${evt.id}')" class="px-2 py-1 bg-brand-red/10 hover:bg-brand-red text-brand-red hover:text-white text-[10px] font-semibold rounded-lg transition-colors"><i class="fas fa-trash"></i></button>
+        </div>
+      </div>
+      <div class="w-full border-t border-white/5 pt-3">
+        <h5 class="text-[9px] font-mono text-brand-purple uppercase tracking-wider mb-2">État des places</h5>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="bg-brand-black p-2 rounded-xl border border-white/10"><span class="text-[10px] font-bold text-white mb-1 block"><i class="fas fa-crown text-yellow-500 mr-1"></i> VIP</span><div class="text-[9px] text-gray-400 space-y-0.5 font-mono"><div>Réservées: <span class="text-white">${vipSold}</span></div><div>Dispo: <span class="text-emerald-400">${vip.available}</span></div><div>Total: ${vip.total}</div></div></div>
+          <div class="bg-brand-black p-2 rounded-xl border border-white/10"><span class="text-[10px] font-bold text-white mb-1 block"><i class="fas fa-users text-brand-red mr-1"></i> Fosse</span><div class="text-[9px] text-gray-400 space-y-0.5 font-mono"><div>Réservées: <span class="text-white">${fosseSold}</span></div><div>Dispo: <span class="text-emerald-400">${fosse.available}</span></div><div>Total: ${fosse.total}</div></div></div>
+          <div class="bg-brand-black p-2 rounded-xl border border-white/10"><span class="text-[10px] font-bold text-white mb-1 block"><i class="fas fa-chair text-brand-purple mr-1"></i> Tribune</span><div class="text-[9px] text-gray-400 space-y-0.5 font-mono"><div>Réservées: <span class="text-white">${tribuneSold}</span></div><div>Dispo: <span class="text-emerald-400">${tribune.available}</span></div><div>Total: ${tribune.total}</div></div></div>
+        </div>
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}
 
 // ---- Edit Event ----
 window.openEditModal = function(id) {
@@ -3583,6 +3532,71 @@ window.confirmDeleteEvent = async function() {
   } catch(err) { console.error(err); showAlert('error','Erreur','Échec suppression.'); }
 };
 
+// ---- Messages ----
+function renderMessages() {
+  const container = document.getElementById('messagesList');
+  container.innerHTML = '';
+  if (!messagesData.length) { container.innerHTML = `<div class="text-xs text-gray-500 py-4 text-center bg-brand-dark rounded-2xl border border-white/5">Aucun message.</div>`; return; }
+  messagesData.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0)).forEach(msg => {
+    const date = msg.createdAt?.seconds ? new Date(msg.createdAt.seconds*1000).toLocaleString('fr-FR') : 'Date inconnue';
+    const isRead = msg.read === true;
+    const card = document.createElement('div');
+    card.className = `bg-brand-dark border ${isRead ? 'border-white/5' : 'border-brand-purple/40'} rounded-2xl p-4 flex flex-col gap-3 transition-colors hover:border-white/20 relative max-w-full overflow-hidden`;
+    if (!isRead) {
+      const badge = document.createElement('span');
+      badge.className = 'absolute top-2 right-2 px-2 py-0.5 bg-brand-red text-white text-[9px] font-bold uppercase rounded-full tracking-wider animate-pulse';
+      badge.textContent = 'Nouveau';
+      card.appendChild(badge);
+    }
+    const left = document.createElement('div');
+    left.className = 'flex flex-col md:flex-row md:items-start justify-between gap-3 w-full max-w-full overflow-hidden';
+    const content = document.createElement('div');
+    content.className = 'space-y-1 flex-1 min-w-0 max-w-full overflow-hidden';
+    const meta = document.createElement('div');
+    meta.className = 'flex items-center gap-2 flex-wrap';
+    const dateSpan = document.createElement('span'); dateSpan.className = 'text-[10px] font-mono text-gray-400'; dateSpan.textContent = date;
+    const nameSpan = document.createElement('span'); nameSpan.className = 'text-[10px] font-bold text-white'; nameSpan.textContent = msg.name;
+    const emailSpan = document.createElement('span'); emailSpan.className = 'text-[10px] text-brand-purple'; emailSpan.textContent = msg.email;
+    meta.append(dateSpan, nameSpan, emailSpan);
+    const subj = document.createElement('h4'); subj.className = 'text-sm font-semibold text-white'; subj.textContent = msg.subject;
+    const msgP = document.createElement('p'); msgP.className = 'text-[10px] text-gray-400 whitespace-pre-wrap break-words overflow-hidden max-w-full'; msgP.textContent = msg.message;
+    content.append(meta, subj, msgP);
+    const btns = document.createElement('div');
+    btns.className = 'flex items-center gap-2 w-full md:w-auto justify-end md:justify-start flex-shrink-0';
+    const copy = document.createElement('button'); copy.className = 'px-2 py-1 bg-white/5 hover:bg-brand-purple/20 text-gray-400 hover:text-white text-[10px] font-semibold rounded-lg transition-colors border border-white/10 flex items-center gap-1'; copy.innerHTML = '<i class="fas fa-copy"></i>'; copy.onclick = () => copyEmail(msg.email);
+    const del = document.createElement('button'); del.className = 'px-2 py-1 bg-brand-red/10 hover:bg-brand-red text-brand-red hover:text-white text-[10px] font-semibold rounded-lg transition-colors border border-brand-red/30'; del.innerHTML = '<i class="fas fa-trash"></i>'; del.onclick = () => deleteMessage(msg.id);
+    btns.append(copy, del);
+    left.append(content, btns);
+    card.appendChild(left);
+    container.appendChild(card);
+  });
+}
+function updateUnreadBadge() {
+  const unread = messagesData.filter(m => !m.read).length;
+  const badge = document.getElementById('unreadBadge');
+  const display = document.getElementById('unreadCountDisplay');
+  if (unread > 0) { badge.innerText = unread; badge.classList.remove('hidden'); display.innerText = `${unread} non lus`; }
+  else { badge.classList.add('hidden'); display.innerText = '0 non lus'; }
+}
+window.copyEmail = function(email) {
+  navigator.clipboard.writeText(email).then(() => showToast('success', 'Email copié')).catch(() => {
+    const ta = document.createElement('textarea'); ta.value = email; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    showToast('success', 'Email copié');
+  });
+};
+window.deleteMessage = async function(id) {
+  if (!confirm('Supprimer ce message ?')) return;
+  try {
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('messages').doc(id).delete();
+    showToast('success', 'Message supprimé');
+  } catch(err) { console.error(err); showAlert('error','Erreur','Échec suppression.'); }
+};
+
+// ---- Sidebar toggle ----
+window.toggleSidebar = function() {
+  document.getElementById('sidebar').classList.toggle('collapsed');
+};
+
 // ================================================================
 // INIT FIREBASE
 // ================================================================
@@ -3641,13 +3655,15 @@ async function initFirebase() {
 
 document.addEventListener('DOMContentLoaded', function() {
   initFirebase();
-  // Écouter les changements de taille d'écran pour recalculer les chunks du ticker
+  loadPresetsFromStorage();
+  loadBackgroundImageFromStorage();
+  setupAutoSaveBackgroundImage();
+  loadQRState();
   window.addEventListener('resize', function() {
     if (tickerActive) {
       updateTickerChunks();
     }
   });
-  // Écouter les changements de taille du QR
   document.getElementById('qrSize').addEventListener('input', updateQRSize);
 });
 </script>
