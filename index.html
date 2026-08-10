@@ -1023,6 +1023,9 @@ let presets = [];
 let renamePresetIndex = -1;
 let saveMode = false;
 
+// ---- Refresh interval ----
+let pianoRefreshInterval = null;
+
 // ================================================================
 // FONCTIONS DE L'INTERFACE ADMIN
 // ================================================================
@@ -1040,6 +1043,12 @@ window.hideAlert = function() { document.getElementById('alertBox').classList.ad
 
 // ---- Switch Tab ----
 window.switchTab = function(tab) {
+  // Arrêter le refresh si on quitte le piano
+  if (tab !== 'piano' && pianoRefreshInterval) {
+    clearInterval(pianoRefreshInterval);
+    pianoRefreshInterval = null;
+  }
+
   document.querySelectorAll('[id^="view-"]').forEach(el => el.classList.add('hidden'));
   const inactive = ['text-gray-400', 'hover:bg-white/5', 'hover:text-white'];
   const active = ['bg-brand-purple/10', 'text-brand-purple'];
@@ -1089,6 +1098,11 @@ window.switchTab = function(tab) {
     if (!synthContext) {
       synthContext = new (window.AudioContext || window.webkitAudioContext)();
       initEffectsBus();
+      initializeControls();
+    }
+    // Lancer le refresh
+    if (!pianoRefreshInterval) {
+      pianoRefreshInterval = setInterval(refreshAllParams, 20);
     }
   }
   if (tab === 'reactions') {
@@ -1432,6 +1446,80 @@ function getSynthParams() {
     masterVolume: parseFloat(document.getElementById('masterVolume').value) || 0.6,
     effectStates: { ...effectStates }
   };
+}
+
+// ---- REFRESH AUTOMATIQUE TOUTES LES 20ms ----
+function refreshAllParams() {
+  if (!synthContext) return;
+  if (activeNotesMap.size === 0) return;
+
+  const params = getSynthParams();
+  const now = synthContext.currentTime;
+  const ramp = 0.02;
+
+  // Mettre à jour la chaîne d'effets si nécessaire (si un toggle a changé)
+  // On ne le fait qu'occasionnellement pour éviter une surcharge, mais on peut le faire à chaque refresh
+  // Pour simplifier, on appelle rebuildEffectChain() à chaque refresh si un effet a changé
+  // Pour éviter de recréer trop souvent, on pourrait comparer les états, mais on le fait simplement.
+  // Cependant, rebuildEffectChain() peut être coûteux, on le fait à chaque refresh seulement si nécessaire.
+  // On va reconstruire uniquement si les états des effets ont changé par rapport au dernier refresh
+  if (window._lastEffectStates) {
+    let changed = false;
+    const current = { ...effectStates };
+    for (let key in current) {
+      if (current[key] !== window._lastEffectStates[key]) { changed = true; break; }
+    }
+    if (changed) {
+      rebuildEffectChain();
+      window._lastEffectStates = { ...current };
+    }
+  } else {
+    window._lastEffectStates = { ...effectStates };
+  }
+
+  activeNotesMap.forEach((data) => {
+    // Wave
+    data.osc.type = params.wave;
+
+    // Detune & fréquence
+    data.osc.detune.linearRampToValueAtTime(params.detune, now + ramp);
+    const detuneRatio = Math.pow(2, params.detune / 1200);
+    const pitchFactor = Math.pow(2, (data.pitchBendSemitones || 0) / 12);
+    const newFreq = data.baseFreq * detuneRatio * pitchFactor;
+    data.osc.frequency.linearRampToValueAtTime(newFreq, now + ramp);
+
+    // Filtre
+    data.filter.frequency.linearRampToValueAtTime(params.filterFreq, now + ramp);
+    if (data.filter._baseFreq === undefined) data.filter._baseFreq = params.filterFreq;
+    data.filter.Q.linearRampToValueAtTime(params.resonance, now + ramp);
+
+    // Env Mod
+    data.envMod = params.envMod;
+
+    // Sub
+    if (data.subGain) data.subGain.gain.linearRampToValueAtTime(params.subMix * 0.5, now + ramp);
+
+    // Noise
+    if (data.noiseGain) data.noiseGain.gain.linearRampToValueAtTime(params.noiseMix * 0.3, now + ramp);
+
+    // Glide
+    data.glideActive = params.glideActive;
+    data.glideTime = params.glideTime;
+
+    // Release
+    data.release = params.release;
+
+    // Wah
+    data.wahActive = params.wahActive;
+    data.wahIntensity = params.wahIntensity;
+    data.wahTime = params.wahTime;
+
+    // LFO
+    ensureLFOForNote(data, params);
+
+    // Pitch bend (stocké dans data.pitchBendSemitones)
+    data.pitchBendSemitones = params.pitchBendSemitones;
+  });
 }
 
 // ---- Gestion du LFO sur les notes actives ----
@@ -2026,7 +2114,7 @@ function setOctave(offset) {
   }
 }
 
-// ---- Gestion des presets (avec sauvegarde Firebase) ----
+// ---- Gestion des presets ----
 async function loadPresetsFromStorage() {
   try {
     if (!auth.currentUser) {
@@ -2209,6 +2297,7 @@ function loadPreset(index) {
   document.getElementById('flangerIntensity').value = p.flangerIntensity || 0;
   document.getElementById('masterVolume').value = p.masterVolume || 0.6;
 
+  // Appliquer les états des effets
   if (p.effectStates) {
     Object.keys(p.effectStates).forEach(key => {
       const state = p.effectStates[key];
@@ -2222,6 +2311,15 @@ function loadPreset(index) {
         if (state !== effectStates.glide) toggleGlide();
       }
     });
+  }
+
+  // Le refresh se chargera d'appliquer les paramètres sur les notes actives
+  // Forcer un refresh immédiat
+  if (pianoRefreshInterval) {
+    // On attend le prochain tick
+  } else {
+    // Si pas de refresh, on le fait une fois
+    refreshAllParams();
   }
 
   const allSliders = document.querySelectorAll('.piano-container input[type="range"], .piano-container select');
@@ -2264,7 +2362,22 @@ async function confirmRenamePreset() {
   closeRenamePresetModal();
 }
 
-// ---- setupControls ----
+// ---- Initialisation des contrôles ----
+function initializeControls() {
+  if (synthContext) {
+    rebuildEffectChain();
+    const masterVol = parseFloat(document.getElementById('masterVolume').value) || 0.6;
+    if (masterGain) masterGain.gain.setValueAtTime(masterVol, synthContext.currentTime);
+    if (effectStates.bitcrush) {
+      const intensity = parseFloat(document.getElementById('bitcrushIntensity').value) || 0.6;
+      updateBitcrusherIntensity(intensity);
+    }
+    // Mettre à jour les états des effets pour le refresh
+    window._lastEffectStates = { ...effectStates };
+  }
+}
+
+// ---- setupControls (ne fait que les afficheurs, le refresh s'occupe du reste) ----
 function setupControls() {
     const sliderIds = [
         'synth-wave', 'synth-detune', 'synth-sub', 'synth-noise',
@@ -2314,96 +2427,8 @@ function setupControls() {
             if (valSpan) valSpan.textContent = el.value;
         }
 
-        const params = getSynthParams();
-        const now = synthContext ? synthContext.currentTime : 0;
-        const ramp = 0.02;
-
-        if (id === 'masterVolume' && masterGain) {
-            masterGain.gain.linearRampToValueAtTime(parseFloat(el.value), now + ramp);
-        }
-
-        if (id === 'delayMix' || id === 'reverbMix' || id === 'chorusIntensity' || id === 'phaserIntensity' || id === 'flangerIntensity') {
-            if (synthContext) {
-                const mix = parseFloat(el.value);
-                if (id === 'delayMix' && delayWetGain && delayDryGain) {
-                    delayWetGain.gain.linearRampToValueAtTime(mix, now + ramp);
-                    delayDryGain.gain.linearRampToValueAtTime(1 - mix, now + ramp);
-                } else if (id === 'reverbMix' && reverbWetGain && reverbDryGain) {
-                    reverbWetGain.gain.linearRampToValueAtTime(mix, now + ramp);
-                    reverbDryGain.gain.linearRampToValueAtTime(1 - mix, now + ramp);
-                } else if (id === 'chorusIntensity' && chorusWetGain && chorusDryGain) {
-                    const intensity = mix;
-                    chorusWetGain.gain.linearRampToValueAtTime(intensity * 0.5, now + ramp);
-                    chorusDryGain.gain.linearRampToValueAtTime(1 - intensity * 0.5, now + ramp);
-                } else if (id === 'phaserIntensity' && phaserWetGain && phaserDryGain) {
-                    const intensity = mix;
-                    phaserWetGain.gain.linearRampToValueAtTime(intensity * 0.5, now + ramp);
-                    phaserDryGain.gain.linearRampToValueAtTime(1 - intensity * 0.5, now + ramp);
-                } else if (id === 'flangerIntensity' && flangerWetGain && flangerDryGain) {
-                    const intensity = mix;
-                    flangerWetGain.gain.linearRampToValueAtTime(intensity * 0.5, now + ramp);
-                    flangerDryGain.gain.linearRampToValueAtTime(1 - intensity * 0.5, now + ramp);
-                }
-            }
-        }
-
-        if (id === 'bitcrushIntensity') {
-            if (synthContext && effectStates.bitcrush) {
-                updateBitcrusherIntensity(parseFloat(el.value));
-            }
-        }
-
-        if (id === 'synth-lfo-rate' || id === 'synth-lfo-depth') {
-            if (synthContext && activeNotesMap.size > 0) {
-                activeNotesMap.forEach((data) => {
-                    ensureLFOForNote(data, params);
-                });
-            }
-        }
-
-        if (id === 'pitchBend') {
-            if (synthContext && activeNotesMap.size > 0) {
-                const semitones = params.pitchBendSemitones;
-                activeNotesMap.forEach((data) => {
-                    applyPitchBendToNote(data, semitones);
-                });
-            }
-        }
-
-        if (synthContext && activeNotesMap.size > 0) {
-            activeNotesMap.forEach(data => {
-                if (id === 'synth-wave') data.osc.type = params.wave;
-                if (id === 'synth-detune') {
-                    data.osc.detune.linearRampToValueAtTime(params.detune, now + ramp);
-                    const detuneRatio = Math.pow(2, params.detune / 1200);
-                    const pitchFactor = Math.pow(2, (data.pitchBendSemitones || 0) / 12);
-                    const newFreq = data.baseFreq * detuneRatio * pitchFactor;
-                    data.osc.frequency.linearRampToValueAtTime(newFreq, now + ramp);
-                }
-                if (id === 'synth-filter') {
-                    data.filter.frequency.linearRampToValueAtTime(params.filterFreq, now + ramp);
-                    if (data.filter._baseFreq === undefined) data.filter._baseFreq = params.filterFreq;
-                }
-                if (id === 'synth-resonance') {
-                    data.filter.Q.linearRampToValueAtTime(params.resonance, now + ramp);
-                }
-                if (id === 'envMod') {
-                    data.envMod = params.envMod;
-                }
-                if (id === 'synth-sub' && data.subGain) {
-                    data.subGain.gain.linearRampToValueAtTime(params.subMix * 0.5, now + ramp);
-                }
-                if (id === 'synth-noise' && data.noiseGain) {
-                    data.noiseGain.gain.linearRampToValueAtTime(params.noiseMix * 0.3, now + ramp);
-                }
-                if (id === 'glideTime') data.glideTime = params.glideTime;
-                if (id === 'synth-release') data.release = params.release;
-                if (id === 'wahIntensity' || id === 'wahTime') {
-                    data.wahIntensity = params.wahIntensity;
-                    data.wahTime = params.wahTime;
-                }
-            });
-        }
+        // Le refresh se charge de tout appliquer automatiquement
+        // On ne fait rien de plus ici
     }
 
     sliderIds.forEach(id => {
@@ -2464,7 +2489,7 @@ function setupControls() {
     }
 }
 
-// ---- Effet toggles avec raccourcis clavier ----
+// ---- Effet toggles ----
 function toggleEffect(name) {
   effectStates[name] = !effectStates[name];
   const btn = document.getElementById(name + 'Toggle');
@@ -2472,8 +2497,11 @@ function toggleEffect(name) {
     btn.classList.toggle('active');
     btn.textContent = effectStates[name] ? 'ON' : 'OFF';
   }
+  // Le refresh recréera la chaîne si nécessaire
   if (synthContext) {
+    // On force une reconstruction immédiate pour que le changement soit audible
     rebuildEffectChain();
+    window._lastEffectStates = { ...effectStates };
   }
 }
 
@@ -2484,14 +2512,9 @@ function toggleWah() {
     btn.classList.toggle('active');
     btn.textContent = effectStates.wah ? 'ON' : 'OFF';
   }
-  if (synthContext && activeNotesMap.size > 0) {
-    const notes = Array.from(activeNotesMap.keys());
-    stopAllSustainedNotes();
-    if (holdActive && heldNotes.size > 0) {
-      playHeldChord();
-    } else {
-      notes.forEach(n => playNoteSustained(n));
-    }
+  // Le refresh s'en chargera sur les notes actives
+  if (synthContext) {
+    window._lastEffectStates = { ...effectStates };
   }
 }
 
@@ -2502,13 +2525,7 @@ function toggleGlide() {
     btn.classList.toggle('active');
     btn.textContent = effectStates.glide ? 'ON' : 'OFF';
   }
-  if (synthContext && activeNotesMap.size > 0) {
-    const params = getSynthParams();
-    activeNotesMap.forEach(data => {
-      data.glideActive = params.glideActive;
-      data.glideTime = params.glideTime;
-    });
-  }
+  // Le refresh s'en chargera
 }
 
 function toggleBitcrush() {
@@ -2518,8 +2535,52 @@ function toggleBitcrush() {
     btn.classList.toggle('active');
     btn.textContent = effectStates.bitcrush ? 'ON' : 'OFF';
   }
-  if (synthContext) rebuildEffectChain();
+  if (synthContext) {
+    rebuildEffectChain();
+    window._lastEffectStates = { ...effectStates };
+  }
 }
+
+// ---- Raccourcis clavier pour les effets (W X C V B N) ----
+document.addEventListener('keydown', (e) => {
+  const pianoView = document.getElementById('view-piano');
+  if (!pianoView || pianoView.classList.contains('hidden')) return;
+  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
+  const key = e.key.toLowerCase();
+  if (key in effectKeyMap) {
+    e.preventDefault();
+    const effectName = effectKeyMap[key];
+    if (effectName === 'bitcrush') {
+      toggleBitcrush();
+    } else {
+      toggleEffect(effectName);
+    }
+  }
+});
+
+// ---- Clavier physique (piano) ----
+document.addEventListener('keydown', e => {
+  const pianoView = document.getElementById('view-piano');
+  if (pianoView.classList.contains('hidden')) return;
+  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
+  const k = e.key.toLowerCase();
+  if (k in keyMap) {
+    e.preventDefault();
+    const idx = keyMap[k];
+    if (!activeKeys.has(idx)) playNote(idx);
+  }
+});
+document.addEventListener('keyup', e => {
+  const pianoView = document.getElementById('view-piano');
+  if (pianoView.classList.contains('hidden')) return;
+  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
+  const k = e.key.toLowerCase();
+  if (k in keyMap) {
+    e.preventDefault();
+    const idx = keyMap[k];
+    releaseNote(idx);
+  }
+});
 
 // ---- Exposés globaux ----
 window.setOctave = setOctave;
@@ -2993,7 +3054,6 @@ function openFullscreenReactions() {
     #emojiLayer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 30; }
     .live-floating-emoji { position: absolute; bottom: -30px; pointer-events: none; animation: cloudFloatAnimation 3.2s cubic-bezier(0.1, 0.8, 0.3, 1) forwards; font-size: 3.2rem; filter: drop-shadow(0 0 12px rgba(147,51,234,0.6)); user-select: none; z-index: 30; }
     @keyframes cloudFloatAnimation { 0% { transform: translate(var(--start-x), 0) scale(0.5) rotate(var(--start-rot)); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(calc(var(--start-x) + var(--drift)), -105vh) scale(1.1) rotate(var(--rot)); opacity: 0; } }
-    #statusMsg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 5; color: #666; text-align: center; font-size: 1.2rem; pointer-events: none; display: none; }
     .qr-code-overlay {
         position: absolute;
         bottom: 20px;
@@ -3022,7 +3082,6 @@ function openFullscreenReactions() {
     <div id="backgroundImageOverlay"></div>
     <video id="cameraVideo" autoplay playsinline muted></video>
     <div id="cameraOverlay"></div>
-    <div id="statusMsg"><i class="fas fa-camera"></i><span id="statusText">Activation de la caméra...</span></div>
     <div id="tickerContainer"><div class="ticker-track" id="tickerTrack"></div></div>
     <div class="qr-code-overlay" id="qrOverlay"><img id="qrImage" src="qrcode.png" alt="QR Code"></div>
     <div id="emojiLayer"></div>
@@ -3147,30 +3206,6 @@ function openFullscreenReactions() {
   fullscreenWindow.focus();
   showToast('success', 'Fenêtre de réactions ouverte.');
 }
-
-// ---- Clavier physique (piano) ----
-document.addEventListener('keydown', e => {
-  const pianoView = document.getElementById('view-piano');
-  if (pianoView.classList.contains('hidden')) return;
-  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
-  const k = e.key.toLowerCase();
-  if (k in keyMap) {
-    e.preventDefault();
-    const idx = keyMap[k];
-    if (!activeKeys.has(idx)) playNote(idx);
-  }
-});
-document.addEventListener('keyup', e => {
-  const pianoView = document.getElementById('view-piano');
-  if (pianoView.classList.contains('hidden')) return;
-  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
-  const k = e.key.toLowerCase();
-  if (k in keyMap) {
-    e.preventDefault();
-    const idx = keyMap[k];
-    releaseNote(idx);
-  }
-});
 
 // ================================================================
 // SOUNDBOARD
@@ -3648,12 +3683,17 @@ async function initFirebase() {
       if (!synthContext) {
         synthContext = new (window.AudioContext || window.webkitAudioContext)();
         initEffectsBus();
+        initializeControls();
+      }
+      // Lancer le refresh si pas déjà fait
+      if (!pianoRefreshInterval) {
+        pianoRefreshInterval = setInterval(refreshAllParams, 20);
       }
     }
   } catch(err) { console.error(err); showAlert('error','Connexion échouée','Vérifiez Firebase.'); }
 }
 
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('D OMContentLoaded', function() {
   initFirebase();
   loadPresetsFromStorage();
   loadBackgroundImageFromStorage();
