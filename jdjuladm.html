@@ -1,0 +1,3655 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin - DJ JUL</title>
+
+  <!-- SDK Firebase compat -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"></script>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: { black: '#08080a', dark: '#121216', purple: '#9333ea', 'purple-light': '#a855f7', red: '#ef4444', 'red-dark': '#dc2626' }
+          },
+          fontFamily: { sans: ['Inter', 'sans-serif'], display: ['Outfit', 'sans-serif'] }
+        }
+      }
+    }
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@700;800;900&family=Roboto:wght@400;700&family=Montserrat:wght@400;700&family=Poppins:wght@400;700&family=Press+Start+2P&family=Pixelify+Sans:wght@400;700&family=VT323&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #08080a; color: #f3f4f6; }
+    h1, h2, h3, .font-display { font-family: 'Outfit', sans-serif; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #08080a; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #9333ea; }
+    .sidebar { transition: width 0.3s ease; width: 16rem; flex-shrink: 0; }
+    .sidebar.collapsed { width: 4rem; }
+    .sidebar .nav-text { transition: opacity 0.2s ease; white-space: nowrap; }
+    .sidebar.collapsed .nav-text { opacity: 0; width: 0; overflow: hidden; display: none; }
+    .sidebar .brand-text { transition: opacity 0.2s ease; }
+    .sidebar.collapsed .brand-text { opacity: 0; width: 0; overflow: hidden; display: none; }
+    .sidebar .brand-short { display: none; }
+    .sidebar.collapsed .brand-short { display: inline-block; }
+    .sidebar .nav-btn { justify-content: flex-start; gap: 0.75rem; padding: 0.75rem 1rem; border-radius: 0.75rem; transition: all 0.2s; }
+    .sidebar.collapsed .nav-btn { justify-content: center; padding: 0.75rem; gap: 0; }
+    .sidebar.collapsed .nav-btn i { margin: 0; }
+    .sidebar .nav-btn .badge { margin-left: auto; }
+    .sidebar.collapsed .nav-btn .badge { display: none; }
+
+    .soundboard-grid { display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); gap: 8px; flex: 1; min-height: 0; height: 100%; }
+    .pad { width: 100%; height: 100%; border-radius: 10px; border: 2px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 4px; position: relative; cursor: pointer; transition: transform 0.15s, border-color 0.15s; overflow: hidden; user-select: none; min-height: 0; min-width: 0; }
+    .pad .pad-name { font-size: clamp(0.5rem, 1.8vh, 1.2rem); font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,0.6); word-break: break-word; max-width: 100%; line-height: 1.1; pointer-events: none; }
+    .pad .pad-duration { font-size: clamp(0.35rem, 1.2vh, 0.8rem); opacity: 0.7; margin-top: 1px; pointer-events: none; }
+    .pad .pad-badge { position: absolute; top: 2px; right: 3px; font-size: clamp(0.35rem, 1.2vh, 0.7rem); background: rgba(0,0,0,0.5); padding: 1px 5px; border-radius: 8px; color: rgba(255,255,255,0.7); pointer-events: none; }
+    .pad .play-indicator { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.3); border-radius: 10px; font-size: clamp(1rem, 4vh, 3rem); color: white; pointer-events: none; }
+    .pad.playing .play-indicator { display: flex; }
+    .pad.has-sound { border-color: rgba(255,255,255,0.25); }
+    .pad.empty { opacity: 0.5; border-style: dashed; }
+    .pad.edit-mode { border-color: rgba(255,255,255,0.4); cursor: pointer; }
+    .pad.edit-mode .pad-edit-overlay { display: flex !important; }
+    .pad .pad-edit-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.7); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 10px; padding: 4px; pointer-events: none; }
+    .pad.edit-mode .pad-edit-overlay { pointer-events: auto; }
+    .pad .pad-edit-overlay .edit-icon { font-size: clamp(0.8rem, 3vh, 2rem); color: white; opacity: 0.8; }
+    .pad .pad-edit-overlay .edit-text { font-size: clamp(0.4rem, 1.4vh, 0.8rem); color: rgba(255,255,255,0.7); font-weight: 600; }
+    .pad.edit-mode:hover { transform: scale(1.04); border-color: #9333ea; }
+    .pad:not(.edit-mode):hover { transform: scale(1.04); border-color: rgba(255,255,255,0.3); }
+
+    .piano-container {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      padding: 0.4rem;
+      background: rgba(255,255,255,0.03);
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.06);
+      flex-shrink: 0;
+      max-width: 100%;
+      overflow: hidden;
+    }
+    .piano-keys { display: flex; position: relative; height: 90px; width: 100%; user-select: none; border-radius: 6px; overflow: hidden; background: #1a1a1e; }
+    .piano-key.white { flex: 1 1 0; min-width: 0; background: #f0f0f0; color: #333; border: 1px solid rgba(0,0,0,0.15); border-radius: 0 0 4px 4px; cursor: pointer; transition: background 0.1s; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 2px; font-size: 7px; font-weight: 600; z-index: 1; position: relative; height: 100%; }
+    .piano-key.white:active, .piano-key.white.active { background: #d0d0d0; }
+    .piano-key.white .key-label { font-size: 6px; opacity: 0.5; pointer-events: none; }
+    .piano-key.black { background: #222; color: #aaa; z-index: 2; height: 58%; position: absolute; top: 0; border-radius: 0 0 3px 3px; min-width: 10px; border: 1px solid #000; cursor: pointer; transition: background 0.1s; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 2px; font-size: 5px; font-weight: 600; }
+    .piano-key.black:active, .piano-key.black.active { background: #444; }
+    .piano-key.black .key-label { font-size: 5px; opacity: 0.6; pointer-events: none; }
+
+    .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem 0.4rem; }
+    @media (min-width: 768px) { .controls-grid { grid-template-columns: 1fr 1fr 1fr; } }
+    .control-section { border-top: 1px solid rgba(255,255,255,0.06); padding-top: 0.2rem; margin-top: 0.2rem; }
+    .control-section-title { font-size: 6px; text-transform: uppercase; letter-spacing: 0.06em; color: #666; font-weight: 700; margin-bottom: 0.1rem; }
+    .control-group { display: flex; flex-direction: column; gap: 1px; flex: 1 0 40px; min-width: 30px; }
+    .control-group label { font-size: 6px; text-transform: uppercase; letter-spacing: 0.04em; color: #888; font-weight: 600; }
+    .control-group input[type="range"] { width: 100%; accent-color: #9333ea; background: transparent; cursor: pointer; height: 3px; }
+    .control-group .value { font-size: 7px; font-family: monospace; color: #aaa; }
+    .control-group select { background: #121216; border: 1px solid rgba(255,255,255,0.1); border-radius: 3px; padding: 1px 3px; font-size: 7px; color: #eee; }
+    .effect-toggle { padding: 1px 6px; border-radius: 10px; font-size: 6px; font-weight: 700; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); color: #ccc; cursor: pointer; transition: all 0.2s; }
+    .effect-toggle.active { background: rgba(147,51,234,0.3); border-color: #9333ea; color: #fff; }
+
+    .piano-toolbar { display: flex; flex-wrap: wrap; gap: 0.1rem 0.4rem; align-items: center; margin-bottom: 0.1rem; }
+    .piano-toolbar button { padding: 1px 8px; border-radius: 10px; font-size: 7px; font-weight: 600; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); color: #ccc; cursor: pointer; transition: all 0.2s; }
+    .piano-toolbar button:hover { background: rgba(147,51,234,0.2); border-color: #9333ea; color: #fff; }
+    .piano-toolbar button.active { background: rgba(147,51,234,0.3); border-color: #9333ea; color: #fff; }
+    .keyboard-hint { font-size: 6px; color: #666; background: rgba(255,255,255,0.03); padding: 1px 5px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); }
+
+    .arp-container { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.5rem; padding: 0.2rem 0; border-top: 1px solid rgba(255,255,255,0.08); margin-top: 0.2rem; }
+    .arp-container .arp-control { display: flex; align-items: center; gap: 0.1rem 0.3rem; flex-wrap: wrap; }
+    .arp-container label { font-size: 7px; text-transform: uppercase; letter-spacing: 0.04em; color: #888; font-weight: 600; }
+    .arp-container select, .arp-container input[type="range"] { background: #121216; border: 1px solid rgba(255,255,255,0.1); border-radius: 3px; padding: 1px 4px; font-size: 7px; color: #eee; accent-color: #9333ea; }
+    .arp-container .arp-toggle, .arp-container .hold-toggle { padding: 1px 8px; border-radius: 10px; font-size: 8px; font-weight: 700; border: 1px solid rgba(255,255,255,0.15); background: rgba(255,255,255,0.05); color: #ccc; cursor: pointer; transition: all 0.2s; }
+    .arp-container .arp-toggle.active, .arp-container .hold-toggle.active { background: rgba(147,51,234,0.3); border-color: #9333ea; color: #fff; }
+    .arp-container .arp-value { font-size: 8px; font-family: monospace; color: #aaa; min-width: 24px; }
+
+    .ticker-container { 
+        overflow: hidden; 
+        width: 100%; 
+        position: relative; 
+        z-index: 20; 
+        background: rgba(0,0,0,0.6); 
+        backdrop-filter: blur(4px); 
+        padding: 6px 0; 
+        border-bottom: 1px solid rgba(255,255,255,0.1); 
+        flex-shrink: 0; 
+    }
+    .ticker-track {
+        display: flex;
+        white-space: nowrap;
+        will-change: transform;
+        animation: none;
+        position: relative;
+    }
+    .ticker-track.animating {
+        animation: tickerScrollChunks var(--duration, 15s) linear infinite;
+    }
+    .ticker-chunk {
+        display: inline-block;
+        white-space: nowrap;
+        padding-right: 30px;
+        flex-shrink: 0;
+        will-change: transform;
+    }
+    @keyframes tickerScrollChunks {
+        0% { transform: translateX(0); }
+        100% { transform: translateX(-50%); }
+    }
+
+    #cameraVideo { 
+        position: absolute; 
+        top: 0; 
+        left: 0; 
+        width: 100%; 
+        height: 100%; 
+        object-fit: cover; 
+        z-index: 10; 
+        opacity: 1; 
+        pointer-events: none; 
+    }
+    .camera-overlay { 
+        position: absolute; 
+        inset: 0; 
+        z-index: 11; 
+        background: rgba(0,0,0,0.15); 
+        pointer-events: none; 
+    }
+    #backgroundImageOverlay { 
+        position: absolute; 
+        inset: 0; 
+        z-index: 1; 
+        background-size: cover; 
+        background-position: center; 
+        display: none; 
+    }
+    #reactionStage .flex-1 { position: relative; z-index: 10; }
+
+    /* QR Code */
+    .qr-code-overlay {
+        position: absolute;
+        bottom: 20px;
+        right: 20px;
+        z-index: 25;
+        opacity: 0.85;
+        border-radius: 12px;
+        background: rgba(0,0,0,0.6);
+        padding: 8px;
+        backdrop-filter: blur(4px);
+        border: 1px solid rgba(255,255,255,0.1);
+        transition: opacity 0.3s ease;
+        pointer-events: none;
+    }
+    .qr-code-overlay img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-radius: 8px;
+    }
+    .qr-code-overlay.hidden {
+        display: none;
+    }
+
+    @keyframes cloudFloatAnimation {
+      0% { transform: translate(var(--start-x), 0) scale(0.5) rotate(var(--start-rot)); opacity: 0; }
+      15% { opacity: 1; }
+      100% { transform: translate(calc(var(--start-x) + var(--drift)), -105vh) scale(1.1) rotate(var(--rot)); opacity: 0; }
+    }
+    .live-floating-emoji { position: absolute; bottom: -30px; pointer-events: none; animation: cloudFloatAnimation 3.2s cubic-bezier(0.1, 0.8, 0.3, 1) forwards; font-size: 3.2rem; filter: drop-shadow(0 0 12px rgba(147,51,234,0.6)); user-select: none; z-index: 30; }
+
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.85); backdrop-filter: blur(8px); z-index: 1000; display: none; align-items: center; justify-content: center; padding: 16px; }
+    .modal-overlay.active { display: flex; }
+    .modal-content { background: #121216; border: 1px solid rgba(255,255,255,0.1); border-radius: 20px; max-width: 460px; width: 100%; padding: 24px 20px; box-shadow: 0 20px 60px rgba(0,0,0,0.9); }
+    .piano-tab-content { display: flex; flex-direction: column; height: 100%; overflow-y: auto; padding-bottom: 0.3rem; max-width: 100%; }
+    .piano-tab-content .piano-container { flex-shrink: 0; max-width: 100%; overflow: hidden; }
+
+    .pitch-bend-container {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.2rem 0.4rem;
+        padding-top: 0.2rem;
+        border-top: 1px solid rgba(255,255,255,0.08);
+        margin-top: 0.2rem;
+    }
+    .pitch-bend-container label {
+        font-size: 6px;
+        text-transform: uppercase;
+        color: #888;
+        font-weight: 600;
+    }
+    .pitch-bend-container input[type="range"] {
+        flex: 1;
+        accent-color: #9333ea;
+        height: 3px;
+        background: transparent;
+        cursor: pointer;
+        min-width: 30px;
+    }
+    .pitch-bend-container .value {
+        font-size: 7px;
+        font-family: monospace;
+        color: #aaa;
+        min-width: 20px;
+        text-align: center;
+    }
+    .pitch-sensitivity-container {
+        display: flex;
+        align-items: center;
+        gap: 0.1rem;
+        margin-left: auto;
+    }
+    .pitch-sensitivity-container input[type="range"] {
+        width: 40px;
+        accent-color: #9333ea;
+        height: 3px;
+        background: transparent;
+        cursor: pointer;
+    }
+
+    .preset-grid {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 3px;
+        margin-top: 2px;
+    }
+    .preset-item {
+        background: rgba(255,255,255,0.04);
+        border: 1px solid rgba(255,255,255,0.08);
+        border-radius: 4px;
+        padding: 1px 3px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 6px;
+        color: #aaa;
+        cursor: pointer;
+        transition: all 0.2s;
+        min-height: 18px;
+    }
+    .preset-item:hover {
+        background: rgba(147,51,234,0.15);
+        border-color: rgba(147,51,234,0.3);
+        color: #fff;
+    }
+    .preset-item .preset-name {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 600;
+        text-align: left;
+        padding: 0 2px;
+        font-size: 7px;
+    }
+    .preset-item .preset-actions {
+        display: flex;
+        gap: 2px;
+        flex-shrink: 0;
+    }
+    .preset-item .preset-actions button {
+        background: transparent;
+        border: none;
+        color: #666;
+        cursor: pointer;
+        font-size: 7px;
+        padding: 1px 2px;
+        border-radius: 3px;
+        transition: color 0.2s;
+    }
+    .preset-item .preset-actions button:hover {
+        color: #fff;
+    }
+    .preset-item .preset-actions .rename-btn:hover { color: #a855f7; }
+    .preset-item .preset-actions .delete-btn:hover { color: #ef4444; }
+
+    .preset-item.save-mode {
+        border-color: #a855f7;
+        animation: pulse-border 0.8s infinite alternate;
+    }
+    @keyframes pulse-border {
+        0% { border-color: #a855f7; box-shadow: 0 0 4px rgba(168,85,247,0.3); }
+        100% { border-color: #9333ea; box-shadow: 0 0 12px rgba(147,51,234,0.6); }
+    }
+
+    .effect-toggle-wrapper {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+    }
+    .effect-toggle-wrapper .key-hint {
+        font-size: 5px;
+        color: #555;
+        font-family: monospace;
+        font-weight: 700;
+        background: rgba(255,255,255,0.05);
+        padding: 0 3px;
+        border-radius: 2px;
+        border: 1px solid rgba(255,255,255,0.05);
+    }
+
+    #toastContainer {
+        position: fixed;
+        bottom: 20px;
+        right: 20px;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        pointer-events: none;
+    }
+    .toast {
+        background: rgba(18,18,22,0.95);
+        border: 1px solid rgba(255,255,255,0.1);
+        border-radius: 10px;
+        padding: 8px 16px;
+        font-size: 11px;
+        color: #eee;
+        box-shadow: 0 8px 30px rgba(0,0,0,0.8);
+        backdrop-filter: blur(8px);
+        pointer-events: auto;
+        animation: slideIn 0.3s ease-out;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .toast.success { border-left: 3px solid #22c55e; }
+    .toast.info { border-left: 3px solid #a855f7; }
+    .toast.error { border-left: 3px solid #ef4444; }
+    .toast .toast-close {
+        cursor: pointer;
+        opacity: 0.5;
+        font-size: 12px;
+        background: none;
+        border: none;
+        color: #aaa;
+    }
+    .toast .toast-close:hover { opacity: 1; }
+    @keyframes slideIn {
+        0% { transform: translateX(100px); opacity: 0; }
+        100% { transform: translateX(0); opacity: 1; }
+    }
+
+    .master-volume, .pitch-bend-container { padding-top: 0.1rem; margin-top: 0.1rem; }
+
+    .p-8 { padding: 1rem; }
+    .h-20 { height: 3rem; }
+    header { padding-left: 1.5rem; padding-right: 1.5rem; }
+    .sidebar .p-6 { padding: 1rem; }
+    .sidebar .px-4 { padding-left: 0.75rem; padding-right: 0.75rem; }
+    .sidebar .py-6 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+    .sidebar .nav-btn { padding: 0.4rem 0.75rem; font-size: 0.7rem; }
+    .sidebar .nav-btn i { font-size: 0.8rem; }
+  </style>
+</head>
+<body class="bg-brand-black text-gray-200 antialiased selection:bg-brand-purple selection:text-white">
+
+<div class="flex h-screen overflow-hidden">
+
+  <!-- SIDEBAR -->
+  <aside id="sidebar" class="sidebar bg-brand-dark border-r border-white/5 flex flex-col z-20">
+    <div class="p-4 border-b border-white/5 flex items-center gap-2 cursor-pointer" onclick="toggleSidebar()">
+      <span class="text-xl font-black tracking-tighter text-white brand-text">DJ JUL</span>
+      <span class="text-xl font-black tracking-tighter text-white brand-short hidden">DJ</span>
+      <span class="text-brand-purple text-[10px] font-mono uppercase brand-text ml-1">Admin</span>
+    </div>
+
+    <nav class="flex-1 px-3 py-3 space-y-1">
+      <button onclick="switchTab('reservations')" id="tab-reservations" class="nav-btn w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-colors bg-brand-purple/10 text-brand-purple">
+        <i class="fas fa-ticket-alt w-4"></i><span class="nav-text">Réservations</span>
+        <span id="pendingCountBadge" class="badge ml-auto bg-brand-red text-white text-[9px] px-1.5 py-0.5 rounded-full hidden">0</span>
+      </button>
+      <button onclick="switchTab('create-event')" id="tab-create-event" class="nav-btn w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-gray-400 hover:bg-white/5 hover:text-white transition-colors">
+        <i class="fas fa-plus-circle w-4"></i><span class="nav-text">Créer un événement</span>
+      </button>
+      <button onclick="switchTab('events')" id="tab-events" class="nav-btn w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-gray-400 hover:bg-white/5 hover:text-white transition-colors">
+        <i class="fas fa-calendar-alt w-4"></i><span class="nav-text">Gérer les événements</span>
+      </button>
+      <button onclick="switchTab('reactions')" id="tab-reactions" class="nav-btn w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-gray-400 hover:bg-white/5 hover:text-white transition-colors">
+        <i class="fas fa-video w-4"></i><span class="nav-text">Réactions en direct</span>
+      </button>
+      <button onclick="switchTab('soundboard')" id="tab-soundboard" class="nav-btn w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-gray-400 hover:bg-white/5 hover:text-white transition-colors">
+        <i class="fas fa-music w-4"></i><span class="nav-text">Soundboard</span>
+      </button>
+      <button onclick="switchTab('piano')" id="tab-piano" class="nav-btn w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-gray-400 hover:bg-white/5 hover:text-white transition-colors">
+        <i class="fas fa-keyboard w-4"></i><span class="nav-text">Piano / Synthé</span>
+      </button>
+      <button onclick="switchTab('messages')" id="tab-messages" class="nav-btn w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-gray-400 hover:bg-white/5 hover:text-white transition-colors">
+        <i class="fas fa-envelope w-4"></i><span class="nav-text">Messages</span>
+        <span id="unreadBadge" class="badge ml-auto bg-brand-red text-white text-[9px] px-1.5 py-0.5 rounded-full hidden">0</span>
+      </button>
+    </nav>
+
+    <div class="p-3 border-t border-white/5">
+      <a href="index.html" target="_blank" class="w-full flex items-center justify-center gap-2 px-3 py-2 bg-white/5 hover:bg-white/10 text-[10px] font-bold uppercase tracking-wider text-gray-300 rounded-xl transition-colors">
+        <i class="fas fa-external-link-alt"></i><span class="nav-text">Voir le site public</span>
+      </a>
+    </div>
+  </aside>
+
+  <!-- MAIN -->
+  <main class="flex-1 flex flex-col overflow-y-auto">
+    <header class="h-14 bg-brand-dark/50 backdrop-blur-md border-b border-white/5 px-6 flex items-center justify-between sticky top-0 z-10">
+      <h1 id="pageTitle" class="text-lg font-bold text-white uppercase tracking-wider">Gestion des Réservations</h1>
+      <div class="flex items-center gap-3">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        <span class="text-[10px] font-mono text-gray-400 uppercase">Connecté Admin</span>
+      </div>
+    </header>
+
+    <div class="p-4 max-w-7xl mx-auto w-full h-full flex flex-col">
+
+      <!-- ALERT -->
+      <div id="alertBox" class="hidden p-3 rounded-xl border text-xs flex items-center justify-between">
+        <span id="alertMsg"></span>
+        <button onclick="hideAlert()" class="text-current opacity-70 hover:opacity-100"><i class="fas fa-times"></i></button>
+      </div>
+
+      <!-- RÉSERVATIONS -->
+      <div id="view-reservations" class="space-y-4 flex-1 overflow-y-auto">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 pb-3">
+          <div class="flex items-center gap-1 bg-brand-dark p-1 rounded-xl border border-white/10">
+            <button onclick="filterReservations('pending')" id="filter-pending" class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-all bg-brand-purple text-white">En attente</button>
+            <button onclick="filterReservations('approved')" id="filter-approved" class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-all text-gray-400 hover:text-white">Validées</button>
+            <button onclick="filterReservations('rejected')" id="filter-rejected" class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-all text-gray-400 hover:text-white">Refusées</button>
+            <button onclick="filterReservations('all')" id="filter-all" class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-all text-gray-400 hover:text-white">Toutes</button>
+          </div>
+        </div>
+        <div id="reservationsList" class="grid gap-3"><div class="text-xs text-gray-500 py-6 text-center"><i class="fas fa-spinner fa-spin mr-2"></i> Chargement...</div></div>
+      </div>
+
+      <!-- CRÉER ÉVÉNEMENT -->
+      <div id="view-create-event" class="hidden max-w-2xl bg-brand-dark border border-white/10 rounded-2xl p-6 space-y-5">
+        <div><h2 class="text-lg font-bold text-white uppercase">Planifier un nouvel événement</h2><p class="text-[10px] text-gray-400 mt-1">Configurez les capacités et les tarifs.</p></div>
+        <form onsubmit="handleCreateEvent(event)" class="space-y-5">
+          <div class="space-y-2">
+            <label class="block text-[10px] font-mono uppercase text-gray-300">Nom</label>
+            <input type="text" id="newEventName" required placeholder="Ex: DJ JUL — Summer Tour Paris" class="w-full bg-brand-black border border-white/10 focus:border-brand-purple px-3 py-2 rounded-xl text-sm text-white focus:outline-none transition-colors">
+          </div>
+          <div class="grid sm:grid-cols-2 gap-4">
+            <div><label class="block text-[10px] font-mono uppercase text-gray-300">Date</label><input type="date" id="newEventDate" required class="w-full bg-brand-black border border-white/10 focus:border-brand-purple px-3 py-2 rounded-xl text-sm text-white focus:outline-none transition-colors"></div>
+            <div><label class="block text-[10px] font-mono uppercase text-gray-300">Lieu</label><input type="text" id="newEventLocation" required placeholder="Ex: Accor Arena, Paris" class="w-full bg-brand-black border border-white/10 focus:border-brand-purple px-3 py-2 rounded-xl text-sm text-white focus:outline-none transition-colors"></div>
+          </div>
+          <div><label class="block text-[10px] font-mono uppercase text-gray-300">Description</label><textarea id="newEventDesc" rows="2" placeholder="Description courte..." class="w-full bg-brand-black border border-white/10 focus:border-brand-purple px-3 py-2 rounded-xl text-sm text-white focus:outline-none transition-colors resize-none"></textarea></div>
+          <div class="border-t border-white/10 pt-4 space-y-4">
+            <h3 class="text-[10px] font-mono uppercase text-brand-purple tracking-widest">Capacités & Tarifs par Zone</h3>
+            <div class="grid sm:grid-cols-3 gap-3">
+              <div class="bg-brand-black p-3 rounded-xl border border-white/10 space-y-2">
+                <span class="text-[10px] font-bold text-white block"><i class="fas fa-crown text-yellow-500 mr-1"></i> VIP</span>
+                <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Capacité</label><input type="number" id="vipCapacity" min="0" value="50" class="w-full bg-brand-dark border border-white/10 px-2 py-1.5 rounded-lg text-xs text-white"></div>
+                <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Prix (€)</label><input type="number" id="vipPrice" step="0.01" min="0" value="0.10" class="w-full bg-brand-dark border border-white/10 px-2 py-1.5 rounded-lg text-xs text-white"></div>
+              </div>
+              <div class="bg-brand-black p-3 rounded-xl border border-white/10 space-y-2">
+                <span class="text-[10px] font-bold text-white block"><i class="fas fa-users text-brand-red mr-1"></i> Fosse</span>
+                <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Capacité</label><input type="number" id="fosseCapacity" min="0" value="300" class="w-full bg-brand-dark border border-white/10 px-2 py-1.5 rounded-lg text-xs text-white"></div>
+                <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Prix (€)</label><input type="number" id="fossePrice" step="0.01" min="0" value="0" class="w-full bg-brand-dark border border-white/10 px-2 py-1.5 rounded-lg text-xs text-white"></div>
+              </div>
+              <div class="bg-brand-black p-3 rounded-xl border border-white/10 space-y-2">
+                <span class="text-[10px] font-bold text-white block"><i class="fas fa-chair text-brand-purple mr-1"></i> Tribune</span>
+                <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Capacité</label><input type="number" id="tribuneCapacity" min="0" value="150" class="w-full bg-brand-dark border border-white/10 px-2 py-1.5 rounded-lg text-xs text-white"></div>
+                <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Prix (€)</label><input type="number" id="tribunePrice" step="0.01" min="0" value="0" class="w-full bg-brand-dark border border-white/10 px-2 py-1.5 rounded-lg text-xs text-white"></div>
+              </div>
+            </div>
+          </div>
+          <button type="submit" class="w-full py-3 bg-gradient-to-r from-brand-purple to-brand-red text-white text-xs font-bold uppercase tracking-widest rounded-xl hover:opacity-90 transition-opacity">Créer l'événement</button>
+        </form>
+      </div>
+
+      <!-- GÉRER ÉVÉNEMENTS -->
+      <div id="view-events" class="hidden space-y-5">
+        <div><h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Événements Actifs</h3><div id="eventsList" class="grid gap-3"><div class="text-xs text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i> Chargement...</div></div></div>
+      </div>
+
+      <!-- RÉACTIONS -->
+      <div id="view-reactions" class="hidden space-y-5">
+        <div class="bg-brand-dark border border-white/10 rounded-2xl p-5 space-y-5">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-white/10 pb-4">
+            <div><h2 class="text-base font-bold text-white uppercase flex items-center gap-2"><i class="fas fa-video text-gray-400"></i> Mur de Réactions en Direct</h2><p class="text-[10px] text-gray-400 mt-0.5">Activer les réactions en direct et la caméra en fond.</p></div>
+            <div class="flex items-center gap-3 bg-brand-black p-2 rounded-xl border border-white/10">
+              <span class="text-[10px] font-mono uppercase text-gray-300">Statut :</span>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="reactionToggle" onchange="toggleReactionStatus(this.checked)" class="sr-only peer">
+                <div class="w-10 h-5 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500"></div>
+              </label>
+              <span id="reactionStatusLabel" class="text-[10px] font-bold font-mono text-brand-red uppercase">HORS LIGNE</span>
+            </div>
+          </div>
+
+          <!-- TICKER -->
+          <div class="bg-brand-black/50 border border-white/10 rounded-xl p-3 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-mono text-gray-400 uppercase tracking-wider">✏️ Bandeau défilant</span>
+              <button onclick="toggleTicker()" id="tickerToggleBtn" class="px-2 py-1 text-[10px] font-bold rounded-lg transition-colors bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white border border-green-500/40">Activer</button>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Texte</label><input type="text" id="tickerText" value="🎵 DJ JUL - Live en direct !" class="w-full bg-brand-dark border border-white/10 focus:border-brand-purple px-2 py-1.5 rounded-lg text-xs text-white"></div>
+              <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Couleur</label><div class="flex items-center gap-2"><input type="color" id="tickerColor" value="#9333ea" class="w-7 h-7 rounded border border-white/10 bg-transparent cursor-pointer"><input type="text" id="tickerColorHex" value="#9333ea" class="flex-1 bg-brand-dark border border-white/10 focus:border-brand-purple px-2 py-1.5 rounded-lg text-xs text-white font-mono"></div></div>
+              <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Police</label><select id="tickerFont" class="w-full bg-brand-dark border border-white/10 focus:border-brand-purple px-2 py-1.5 rounded-lg text-xs text-white"><option value="Inter">Inter</option><option value="Outfit">Outfit</option><option value="Roboto">Roboto</option><option value="Montserrat">Montserrat</option><option value="Poppins">Poppins</option><option value="Press Start 2P">Press Start 2P</option><option value="Pixelify Sans">Pixelify Sans</option><option value="VT323">VT323</option></select></div>
+              <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Taille (px) <span id="tickerSizeDisplay">32</span></label><input type="range" id="tickerSize" min="16" max="64" value="32" class="w-full accent-brand-purple bg-brand-dark"></div>
+              <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Vitesse (s) <span id="tickerSpeedDisplay">15</span></label><input type="range" id="tickerSpeed" min="3" max="30" value="15" class="w-full accent-brand-purple bg-brand-dark"></div>
+              <div class="flex items-end"><button onclick="applyTickerSettings()" class="w-full py-1.5 bg-brand-purple hover:bg-purple-600 text-white text-xs font-bold uppercase rounded-lg transition-colors">Appliquer</button></div>
+            </div>
+          </div>
+
+          <!-- CAMERA + IMAGE DE FOND + QR CODE -->
+          <div class="bg-brand-black/50 border border-white/10 rounded-xl p-3 space-y-3">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <span class="text-[10px] font-mono text-gray-400 uppercase tracking-wider">📷 Caméra en fond</span>
+              <div class="flex items-center gap-3">
+                <select id="cameraSelect" class="bg-brand-dark border border-white/10 focus:border-brand-purple px-2 py-1 rounded-lg text-xs text-white max-w-[180px]"><option value="">-- Sélectionner --</option></select>
+                <button onclick="toggleCamera()" id="cameraToggleBtn" class="px-2 py-1 text-[10px] font-bold rounded-lg transition-colors bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white border border-red-500/40">🎥 Désactiver</button>
+                <button onclick="openFullscreenReactions()" id="fullscreenBtn" class="px-2 py-1 bg-white/5 hover:bg-white/10 text-white text-[10px] font-semibold rounded-lg transition-colors border border-white/10 flex items-center gap-1"><i class="fas fa-expand"></i> Plein écran</button>
+              </div>
+            </div>
+            <!-- Image de fond - saisie automatique -->
+            <div class="flex items-center gap-3 flex-wrap">
+              <span class="text-[10px] font-mono text-gray-400 uppercase tracking-wider">🖼️ Image de fond</span>
+              <input type="text" id="backgroundImageUrl" placeholder="URL de l'image (sauvegarde automatique)" class="flex-1 min-w-[200px] bg-brand-dark border border-white/10 focus:border-brand-purple px-2 py-1.5 rounded-lg text-xs text-white">
+              <button onclick="clearBackgroundImage()" class="px-3 py-1.5 bg-brand-red/20 hover:bg-brand-red text-brand-red hover:text-white text-[10px] font-bold rounded-lg transition-colors">Effacer</button>
+            </div>
+            <!-- QR Code -->
+            <div class="flex items-center gap-3 flex-wrap">
+              <span class="text-[10px] font-mono text-gray-400 uppercase tracking-wider">📱 QR Code</span>
+              <button onclick="toggleQRCode()" id="qrToggleBtn" class="px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white border border-green-500/40">Désactiver</button>
+              <label class="text-[9px] font-mono text-gray-400">Taille</label>
+              <input type="range" id="qrSize" min="60" max="200" value="120" step="5" class="w-24 accent-brand-purple bg-brand-dark">
+              <span class="text-[9px] font-mono text-gray-400" id="qrSizeDisplay">120px</span>
+            </div>
+          </div>
+
+          <!-- STAGE -->
+          <div id="reactionStage" class="relative w-full h-[350px] bg-brand-black rounded-xl border border-white/10 overflow-hidden flex flex-col">
+            <div id="backgroundImageOverlay"></div>
+            <video id="cameraVideo" autoplay playsinline muted style="display: none;"></video>
+            <div id="cameraOverlay" class="camera-overlay" style="display: none;"></div>
+            <div id="tickerContainer" class="ticker-container" style="display: none;">
+              <div class="ticker-track" id="tickerTrack"></div>
+            </div>
+            <!-- QR Code Overlay -->
+            <div id="qrOverlay" class="qr-code-overlay hidden">
+              <img id="qrImage" src="qrcode.png" alt="QR Code">
+            </div>
+            <div class="flex-1 relative overflow-hidden">
+              <div id="emojiLayer" class="absolute inset-0 pointer-events-none overflow-hidden z-20"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SOUNDBOARD -->
+      <div id="view-soundboard" class="hidden flex-1 flex-col overflow-hidden">
+        <div class="flex items-center justify-between border-b border-white/5 pb-1 flex-shrink-0">
+          <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider">Pads sonores (4×4)</h3>
+          <div class="flex items-center gap-2">
+            <span id="editModeStatus" class="text-[9px] font-mono text-gray-500">Mode : <span id="editModeLabel" class="text-gray-400">Lecture</span></span>
+            <button onclick="toggleEditMode()" id="editModeBtn" class="px-2 py-1 bg-white/5 hover:bg-white/10 text-white text-[10px] font-semibold rounded-lg transition-colors border border-white/10 flex items-center gap-1"><i class="fas fa-pen"></i> Mode édition</button>
+          </div>
+        </div>
+        <div id="soundboardGrid" class="soundboard-grid"></div>
+      </div>
+
+      <!-- PIANO -->
+      <div id="view-piano" class="hidden flex-1 flex-col overflow-y-auto">
+        <div class="piano-tab-content">
+          <div class="piano-container">
+            <!-- Toolbar -->
+            <div class="piano-toolbar">
+              <span class="text-[10px] font-mono text-gray-400 uppercase tracking-wider">🎹 Piano</span>
+              <button onclick="setOctave(2)" id="octave-low">Low</button>
+              <button onclick="setOctave(3)" id="octave-mid" class="active">Mid</button>
+              <button onclick="setOctave(4)" id="octave-high">High</button>
+              <span class="keyboard-hint">Blanches: Q S D F G H J K L M  |  Noires: Z E T Y U O P</span>
+            </div>
+
+            <!-- Clavier -->
+            <div class="piano-keys" id="pianoKeys"></div>
+
+            <!-- ARP & HOLD -->
+            <div class="arp-container">
+              <div class="arp-control">
+                <button id="arpToggle" class="arp-toggle" onclick="toggleArpeggiator()">Arpégiateur</button>
+              </div>
+              <div class="arp-control">
+                <button id="holdToggle" class="hold-toggle" onclick="toggleHold()">Hold</button>
+              </div>
+              <div class="arp-control">
+                <label for="arpMode">Mode</label>
+                <select id="arpMode">
+                  <option value="up">Montant</option>
+                  <option value="down">Descendant</option>
+                  <option value="updown">Montant/Desc.</option>
+                  <option value="random">Aléatoire</option>
+                </select>
+              </div>
+              <div class="arp-control">
+                <label for="arpSpeed">BPM</label>
+                <input type="range" id="arpSpeed" min="40" max="200" value="120" step="1" style="width:60px;">
+                <span class="arp-value" id="arpSpeedDisplay">120</span>
+              </div>
+            </div>
+
+            <!-- CONTROLES AUDIO -->
+            <div class="controls-grid">
+              <div class="control-group">
+                <label>Wave</label>
+                <select id="synth-wave">
+                  <option value="sine">Sine</option>
+                  <option value="square">Square</option>
+                  <option value="sawtooth">Sawtooth</option>
+                  <option value="triangle">Triangle</option>
+                </select>
+              </div>
+              <div class="control-group">
+                <label>Détune <span class="value" id="val-detune">0</span></label>
+                <input type="range" id="synth-detune" min="-100" max="100" step="1" value="0">
+              </div>
+              <div class="control-group">
+                <label>Sub <span class="value" id="val-sub">0</span></label>
+                <input type="range" id="synth-sub" min="0" max="1" step="0.01" value="0">
+              </div>
+              <div class="control-group">
+                <label>Noise <span class="value" id="val-noise">0</span></label>
+                <input type="range" id="synth-noise" min="0" max="1" step="0.01" value="0">
+              </div>
+            </div>
+
+            <!-- Filtre & Wah + Env Mod -->
+            <div class="control-section">
+              <div class="control-section-title">Filtre (MS-101 style)</div>
+              <div class="controls-grid">
+                <div class="control-group">
+                  <label>Fréquence <span class="value" id="val-filter">1000</span></label>
+                  <input type="range" id="synth-filter" min="50" max="5000" step="10" value="1000">
+                </div>
+                <div class="control-group">
+                  <label>Résonance <span class="value" id="val-resonance">10</span></label>
+                  <input type="range" id="synth-resonance" min="0" max="40" step="0.1" value="10">
+                </div>
+                <div class="control-group">
+                  <label>Env Mod <span class="value" id="val-envmod">0</span></label>
+                  <input type="range" id="envMod" min="0" max="1" step="0.01" value="0">
+                </div>
+                <div class="control-group">
+                  <label>Wah <span class="value" id="val-wah">0</span></label>
+                  <div style="display:flex; align-items:center; gap:3px;">
+                    <button id="wahToggle" class="effect-toggle" onclick="toggleWah()">OFF</button>
+                    <input type="range" id="wahIntensity" min="0" max="1" step="0.01" value="1" style="flex:1;">
+                  </div>
+                </div>
+                <div class="control-group">
+                  <label>Temps Wah <span class="value" id="val-wah-time">0.50</span></label>
+                  <input type="range" id="wahTime" min="0.05" max="8" step="0.01" value="0.5" style="width:50px;">
+                </div>
+              </div>
+            </div>
+
+            <!-- Enveloppe & Glide -->
+            <div class="control-section">
+              <div class="control-section-title">Enveloppe & Glide</div>
+              <div class="controls-grid">
+                <div class="control-group">
+                  <label>Attaque <span class="value" id="val-attack">0.01</span></label>
+                  <input type="range" id="synth-attack" min="0" max="0.5" step="0.001" value="0.01">
+                </div>
+                <div class="control-group">
+                  <label>Relâchement <span class="value" id="val-release">0.3</span></label>
+                  <input type="range" id="synth-release" min="0" max="1" step="0.01" value="0.3">
+                </div>
+                <div class="control-group">
+                  <label>Glide <span class="value" id="val-glide">50</span></label>
+                  <div style="display:flex; align-items:center; gap:3px;">
+                    <button id="glideToggle" class="effect-toggle" onclick="toggleGlide()">OFF</button>
+                    <input type="range" id="glideTime" min="0" max="500" step="10" value="50" style="flex:1;">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- LFO -->
+            <div class="control-section">
+              <div class="control-section-title">LFO</div>
+              <div class="controls-grid">
+                <div class="control-group">
+                  <label>Rate <span class="value" id="val-lfo-rate">0</span></label>
+                  <input type="range" id="synth-lfo-rate" min="0" max="10" step="0.1" value="0">
+                </div>
+                <div class="control-group">
+                  <label>Depth <span class="value" id="val-lfo-depth">0</span></label>
+                  <input type="range" id="synth-lfo-depth" min="0" max="1" step="0.01" value="0">
+                </div>
+              </div>
+            </div>
+
+            <!-- Effets -->
+            <div class="control-section">
+              <div class="control-section-title">Effets</div>
+              <div class="controls-grid">
+                <div class="control-group">
+                  <label>Bitcrush</label>
+                  <div class="effect-toggle-wrapper">
+                    <button id="bitcrushToggle" class="effect-toggle" onclick="toggleBitcrush()">OFF</button>
+                    <span class="key-hint">W</span>
+                  </div>
+                  <input type="range" id="bitcrushIntensity" min="0" max="1" step="0.01" value="0.6" style="width:100%;">
+                  <span class="value" id="val-bitcrush">0.60</span>
+                </div>
+                <div class="control-group">
+                  <label>Delay</label>
+                  <div class="effect-toggle-wrapper">
+                    <button id="delayToggle" class="effect-toggle" onclick="toggleEffect('delay')">OFF</button>
+                    <span class="key-hint">X</span>
+                  </div>
+                  <input type="range" id="delayMix" min="0" max="0.8" step="0.01" value="0.3" style="width:100%;">
+                  <span class="value" id="delayMixVal">0.30</span>
+                </div>
+                <div class="control-group">
+                  <label>Reverb</label>
+                  <div class="effect-toggle-wrapper">
+                    <button id="reverbToggle" class="effect-toggle" onclick="toggleEffect('reverb')">OFF</button>
+                    <span class="key-hint">C</span>
+                  </div>
+                  <input type="range" id="reverbMix" min="0" max="0.8" step="0.01" value="0.2" style="width:100%;">
+                  <span class="value" id="reverbMixVal">0.20</span>
+                </div>
+                <div class="control-group">
+                  <label>Chorus</label>
+                  <div class="effect-toggle-wrapper">
+                    <button id="chorusToggle" class="effect-toggle" onclick="toggleEffect('chorus')">OFF</button>
+                    <span class="key-hint">V</span>
+                  </div>
+                  <input type="range" id="chorusIntensity" min="0" max="1" step="0.01" value="0" style="width:100%;">
+                  <span class="value" id="chorusIntensityVal">0.00</span>
+                </div>
+                <div class="control-group">
+                  <label>Phaser</label>
+                  <div class="effect-toggle-wrapper">
+                    <button id="phaserToggle" class="effect-toggle" onclick="toggleEffect('phaser')">OFF</button>
+                    <span class="key-hint">B</span>
+                  </div>
+                  <input type="range" id="phaserIntensity" min="0" max="1" step="0.01" value="0" style="width:100%;">
+                  <span class="value" id="phaserIntensityVal">0.00</span>
+                </div>
+                <div class="control-group">
+                  <label>Flanger</label>
+                  <div class="effect-toggle-wrapper">
+                    <button id="flangerToggle" class="effect-toggle" onclick="toggleEffect('flanger')">OFF</button>
+                    <span class="key-hint">N</span>
+                  </div>
+                  <input type="range" id="flangerIntensity" min="0" max="1" step="0.01" value="0" style="width:100%;">
+                  <span class="value" id="flangerIntensityVal">0.00</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Master Volume -->
+            <div class="master-volume" style="display:flex; align-items:center; gap:0.4rem; padding-top:0.1rem; border-top:1px solid rgba(255,255,255,0.08); margin-top:0.1rem;">
+              <label style="font-size:6px; text-transform:uppercase; color:#888; font-weight:600;">Master Vol</label>
+              <input type="range" id="masterVolume" min="0" max="1" step="0.01" value="0.6" style="flex:1; accent-color:#9333ea; height:3px;">
+              <span class="value" id="masterVolumeVal">0.60</span>
+            </div>
+
+            <!-- Pitch Bend + Sensitivity -->
+            <div class="pitch-bend-container">
+              <label>Pitch Bend</label>
+              <input type="range" id="pitchBend" min="-100" max="100" value="0" step="1">
+              <span class="value" id="pitchBendVal">0</span>
+              <div class="pitch-sensitivity-container">
+                <label style="font-size:6px; color:#888;">Sens.</label>
+                <input type="range" id="pitchSensitivity" min="0.1" max="10" value="2" step="0.1">
+                <span class="value" id="pitchSensitivityVal">2.0</span>
+              </div>
+            </div>
+
+            <!-- Presets -->
+            <div style="margin-top:0.3rem; border-top:1px solid rgba(255,255,255,0.08); padding-top:0.3rem;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.2rem;">
+                <span style="font-size:6px; text-transform:uppercase; color:#888; font-weight:600;">Presets</span>
+                <button onclick="enterSaveMode()" id="savePresetBtn" style="font-size:6px; padding:1px 6px; border-radius:6px; border:1px solid rgba(255,255,255,0.1); background:rgba(255,255,255,0.05); color:#aaa; cursor:pointer;">Enregistrer</button>
+              </div>
+              <div id="presetGrid" class="preset-grid"></div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+
+      <!-- MESSAGES -->
+      <div id="view-messages" class="hidden space-y-5 flex-1 overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-white/5 pb-3">
+          <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider">Messages reçus</h3>
+          <span id="unreadCountDisplay" class="text-[10px] bg-brand-red/20 text-brand-red px-2 py-0.5 rounded-full font-mono border border-brand-red/30">0 non lus</span>
+        </div>
+        <div id="messagesList" class="grid gap-3 max-w-full overflow-hidden"><div class="text-xs text-gray-500 py-6 text-center"><i class="fas fa-spinner fa-spin mr-2"></i> Chargement...</div></div>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<!-- MODALS -->
+<div id="soundboardModal" class="modal-overlay">
+  <div class="modal-content space-y-3">
+    <div class="flex justify-between items-center border-b border-white/10 pb-2">
+      <h3 class="text-sm font-bold text-white uppercase">Éditer le pad</h3>
+      <button onclick="closeSoundboardModal()" class="text-gray-400 hover:text-white"><i class="fas fa-times"></i></button>
+    </div>
+    <input type="hidden" id="editPadIndex">
+    <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Nom</label><input type="text" id="editPadName" placeholder="Ex: Kick" class="w-full bg-brand-black border border-white/10 focus:border-brand-purple px-3 py-1.5 rounded-lg text-xs text-white"></div>
+    <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Couleur</label><div class="flex items-center gap-2"><input type="color" id="editPadColor" value="#4f46e5" class="w-8 h-8 rounded border border-white/10 bg-transparent cursor-pointer"><input type="text" id="editPadColorHex" value="#4f46e5" class="flex-1 bg-brand-black border border-white/10 focus:border-brand-purple px-2 py-1.5 rounded-lg text-xs text-white font-mono"></div></div>
+    <div><label class="block text-[9px] font-mono text-gray-400 mb-0.5">Son (MP3, max 20s)</label><input type="file" id="editPadAudio" accept="audio/mpeg" class="w-full text-xs text-gray-400 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-brand-purple/20 file:text-brand-purple hover:file:bg-brand-purple/40"><p id="editPadAudioInfo" class="text-[8px] text-gray-500 mt-0.5">Aucun fichier</p></div>
+    <div class="flex gap-2 pt-2 border-t border-white/10">
+      <button onclick="savePad()" class="flex-1 py-2 bg-brand-purple hover:bg-purple-600 text-white text-[10px] font-bold uppercase rounded-lg transition-colors">Enregistrer</button>
+      <button onclick="deletePadSound()" class="py-2 px-3 bg-brand-red/20 hover:bg-brand-red text-brand-red hover:text-white text-[10px] font-bold uppercase rounded-lg transition-colors border border-brand-red/30">Supprimer</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal de renommage de preset -->
+<div id="renamePresetModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+  <div class="bg-brand-dark border border-white/10 w-full max-w-sm rounded-2xl p-5 space-y-3">
+    <div class="flex justify-between items-center border-b border-white/10 pb-2">
+      <h3 class="text-sm font-bold text-white uppercase">Renommer le preset</h3>
+      <button onclick="closeRenamePresetModal()" class="text-gray-400 hover:text-white"><i class="fas fa-times"></i></button>
+    </div>
+    <div>
+      <label class="block text-[9px] font-mono text-gray-400 mb-0.5">Nouveau nom</label>
+      <input type="text" id="renamePresetInput" class="w-full bg-brand-black border border-white/10 focus:border-brand-purple px-3 py-1.5 rounded-lg text-xs text-white" autofocus>
+    </div>
+    <button onclick="confirmRenamePreset()" class="w-full py-2 bg-brand-purple hover:bg-purple-600 text-white text-[10px] font-bold uppercase rounded-lg transition-colors">Renommer</button>
+  </div>
+</div>
+
+<div id="editEventModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+  <div class="bg-brand-dark border border-white/10 w-full max-w-xl rounded-2xl overflow-hidden shadow-2xl p-5 space-y-5">
+    <div class="flex justify-between items-center border-b border-white/10 pb-3"><h3 class="text-sm font-bold text-white uppercase">Modifier l'événement</h3><button onclick="closeEditModal()" class="text-gray-400 hover:text-white"><i class="fas fa-times"></i></button></div>
+    <form onsubmit="handleEditEventSubmit(event)" class="space-y-3">
+      <input type="hidden" id="editEventId">
+      <div><label class="block text-[9px] font-mono uppercase text-gray-400">Nom</label><input type="text" id="editName" required class="w-full bg-brand-black border border-white/10 focus:border-brand-purple px-3 py-2 rounded-xl text-xs text-white"></div>
+      <div class="grid grid-cols-2 gap-3"><div><label class="block text-[9px] font-mono uppercase text-gray-400">Date</label><input type="date" id="editDate" required class="w-full bg-brand-black border border-white/10 focus:border-brand-purple px-3 py-2 rounded-xl text-xs text-white"></div><div><label class="block text-[9px] font-mono uppercase text-gray-400">Lieu</label><input type="text" id="editLocation" required class="w-full bg-brand-black border border-white/10 focus:border-brand-purple px-3 py-2 rounded-xl text-xs text-white"></div></div>
+      <div class="border-t border-white/10 pt-3 space-y-2">
+        <span class="text-[9px] font-mono text-brand-purple uppercase tracking-wider">Places & Prix</span>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="bg-brand-black p-2 rounded-xl border border-white/10 space-y-1"><span class="text-[9px] font-bold text-white block">VIP</span><div><label class="text-[7px] font-mono text-gray-400">Total</label><input type="number" id="editVipTotal" min="0" class="w-full bg-brand-dark border border-white/10 px-1.5 py-1 rounded text-xs text-white"></div><div><label class="text-[7px] font-mono text-gray-400">Dispo</label><span id="editVipAvailDisplay" class="block w-full bg-brand-dark border border-white/10 px-1.5 py-1 rounded text-xs text-white font-mono">0</span><input type="hidden" id="editVipAvail" value="0"></div><div><label class="text-[7px] font-mono text-gray-400">Prix (€)</label><input type="number" id="editVipPrice" step="0.01" min="0" class="w-full bg-brand-dark border border-white/10 px-1.5 py-1 rounded text-xs text-white"></div></div>
+          <div class="bg-brand-black p-2 rounded-xl border border-white/10 space-y-1"><span class="text-[9px] font-bold text-white block">Fosse</span><div><label class="text-[7px] font-mono text-gray-400">Total</label><input type="number" id="editFosseTotal" min="0" class="w-full bg-brand-dark border border-white/10 px-1.5 py-1 rounded text-xs text-white"></div><div><label class="text-[7px] font-mono text-gray-400">Dispo</label><span id="editFosseAvailDisplay" class="block w-full bg-brand-dark border border-white/10 px-1.5 py-1 rounded text-xs text-white font-mono">0</span><input type="hidden" id="editFosseAvail" value="0"></div><div><label class="text-[7px] font-mono text-gray-400">Prix (€)</label><input type="number" id="editFossePrice" step="0.01" min="0" class="w-full bg-brand-dark border border-white/10 px-1.5 py-1 rounded text-xs text-white"></div></div>
+          <div class="bg-brand-black p-2 rounded-xl border border-white/10 space-y-1"><span class="text-[9px] font-bold text-white block">Tribune</span><div><label class="text-[7px] font-mono text-gray-400">Total</label><input type="number" id="editTribuneTotal" min="0" class="w-full bg-brand-dark border border-white/10 px-1.5 py-1 rounded text-xs text-white"></div><div><label class="text-[7px] font-mono text-gray-400">Dispo</label><span id="editTribuneAvailDisplay" class="block w-full bg-brand-dark border border-white/10 px-1.5 py-1 rounded text-xs text-white font-mono">0</span><input type="hidden" id="editTribuneAvail" value="0"></div><div><label class="text-[7px] font-mono text-gray-400">Prix (€)</label><input type="number" id="editTribunePrice" step="0.01" min="0" class="w-full bg-brand-dark border border-white/10 px-1.5 py-1 rounded text-xs text-white"></div></div>
+        </div>
+      </div>
+      <button type="submit" class="w-full py-2.5 bg-brand-purple hover:bg-purple-600 text-white text-[10px] font-bold uppercase rounded-xl transition-colors">Enregistrer</button>
+    </form>
+  </div>
+</div>
+
+<div id="deleteModal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+  <div class="bg-brand-dark border border-white/10 w-full max-w-md rounded-2xl p-5 space-y-5 text-center">
+    <div class="w-10 h-10 bg-brand-red/10 border border-brand-red/30 rounded-full flex items-center justify-center mx-auto text-brand-red text-lg"><i class="fas fa-exclamation-triangle"></i></div>
+    <div><h3 class="text-sm font-bold text-white uppercase">Supprimer cet événement ?</h3><p class="text-[10px] text-gray-400 mt-0.5">Action irréversible.</p></div>
+    <div class="flex gap-3"><button onclick="closeDeleteModal()" class="w-1/2 py-2.5 bg-white/5 hover:bg-white/10 text-white text-[10px] font-bold uppercase rounded-xl transition-colors">Annuler</button><button onclick="confirmDeleteEvent()" class="w-1/2 py-2.5 bg-brand-red hover:bg-brand-red-dark text-white text-[10px] font-bold uppercase rounded-xl transition-colors">Supprimer</button></div>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div id="toastContainer"></div>
+
+<script>
+// ================================================================
+// FIREBASE
+// ================================================================
+firebase.initializeApp({
+  apiKey: "AIzaSyDsFJ1BBwnXSzSqoO2tyxVq5OwO-YmqmqU",
+  authDomain: "djjul-71d38.firebaseapp.com",
+  projectId: "djjul-71d38",
+  storageBucket: "djjul-71d38.firebasestorage.app",
+  messagingSenderId: "528869830504",
+  appId: "1:528869830504:web:e5bc8e25655901629830dd",
+  databaseURL: "https://djjul-71d38-default-rtdb.firebaseio.com"
+});
+const db = firebase.firestore();
+const auth = firebase.auth();
+const rtdb = firebase.database();
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-dj-app';
+
+// ================================================================
+// VARIABLES GLOBALES
+// ================================================================
+let eventsData = [], reservationsData = [], messagesData = [];
+let currentFilter = 'pending';
+let eventToDeleteId = null;
+let isReactionActive = false;
+let tickerActive = false, tickerSettings = {};
+let cameraStream = null, cameraActive = false;
+let backgroundImageUrl = '';
+let qrActive = true;
+
+let soundboardPads = [];
+let audioContext = null;
+let currentAudio = null;
+let editingIndex = -1;
+let isEditMode = false;
+
+// Références pour la fenêtre de réactions plein écran
+let fullscreenWindow = null;
+
+// ================================================================
+// SYNTH / PIANO (BUS GLOBAL)
+// ================================================================
+let synthContext = null;
+let activeKeys = new Set();
+const notes = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const freqBase = [261.63, 277.18, 293.66, 311.13, 329.63, 349.23, 369.99, 392.00, 415.30, 440.00, 466.16, 493.88];
+let currentOctaveOffset = 3;
+
+// Hold
+let holdActive = false;
+let heldNotes = new Set();
+let holdPending = new Set();
+let holdTimer = null;
+const HOLD_DELAY = 50;
+
+// Arpège
+let arpActive = false;
+let arpTimerId = null;
+let arpCurrentIndex = 0;
+let arpNotes = [];
+let arpDirection = 1;
+let currentArpOscillator = null;
+let currentArpGain = null;
+
+const activeNotesMap = new Map();
+
+// Glide
+let lastGlideFrequency = 0;
+
+// Pitch bend
+let pitchBendSemitones = 0;
+
+// Mapping clavier AZERTY (pour piano)
+const keyMap = {
+  'q':0, 'z':1, 's':2, 'e':3, 'd':4,
+  'f':5, 't':6, 'g':7, 'y':8, 'h':9,
+  'u':10, 'j':11, 'k':12, 'o':13, 'l':14,
+  'p':15, 'm':16
+};
+
+// Effets : mapping touches W X C V B N
+const effectKeyMap = {
+  'w': 'bitcrush',
+  'x': 'delay',
+  'c': 'reverb',
+  'v': 'chorus',
+  'b': 'phaser',
+  'n': 'flanger'
+};
+
+// ---- États des effets ----
+let effectStates = {
+  delay: false,
+  reverb: false,
+  chorus: false,
+  phaser: false,
+  flanger: false,
+  wah: false,
+  glide: false,
+  bitcrush: false
+};
+
+// ---- Nœuds audio globaux (permanents) ----
+let masterGain = null;
+let effectsInputGain = null;
+let effectsOutputGain = null;
+
+let delayNode = null, delayWetGain = null, delayDryGain = null;
+let reverbNode = null, reverbWetGain = null, reverbDryGain = null;
+let chorusNode = null, chorusWetGain = null, chorusDryGain = null;
+let phaserNode = null, phaserWetGain = null, phaserDryGain = null;
+let flangerNode = null, flangerWetGain = null, flangerDryGain = null;
+
+// Bitcrusher (un seul nœud global)
+let bitcrushNode = null;
+
+// ---- Presets ----
+let presets = [];
+let renamePresetIndex = -1;
+let saveMode = false;
+
+// ---- Fonctions de création et mise à jour des effets ----
+function createBitcrusherNode(intensity) {
+  if (!synthContext) return null;
+  const node = synthContext.createScriptProcessor(4096, 1, 1);
+  node._bits = Math.max(1, Math.round(16 - intensity * 15));
+  node._decimate = Math.max(1, Math.round(1 + intensity * 31));
+  node._counter = 0;
+  node._lastSample = 0;
+
+  node.onaudioprocess = function(e) {
+    const input = e.inputBuffer.getChannelData(0);
+    const output = e.outputBuffer.getChannelData(0);
+    const len = input.length;
+    const step = Math.pow(2, this._bits);
+    const dec = this._decimate;
+    let counter = this._counter;
+    let last = this._lastSample;
+
+    for (let i = 0; i < len; i++) {
+      const val = input[i];
+      const quantized = Math.round(val * (step - 1)) / (step - 1);
+      if (counter === 0) {
+        last = quantized;
+      }
+      output[i] = last;
+      counter = (counter + 1) % dec;
+    }
+    this._counter = counter;
+    this._lastSample = last;
+  };
+  return node;
+}
+
+function updateBitcrusherIntensity(intensity) {
+  if (!bitcrushNode) return;
+  bitcrushNode._bits = Math.max(1, Math.round(16 - intensity * 15));
+  bitcrushNode._decimate = Math.max(1, Math.round(1 + intensity * 31));
+}
+
+function initEffectsBus() {
+  if (!synthContext) return;
+  if (masterGain) {
+    masterGain.disconnect();
+    masterGain = null;
+  }
+  if (effectsInputGain) {
+    effectsInputGain.disconnect();
+    effectsInputGain = null;
+  }
+  if (effectsOutputGain) {
+    effectsOutputGain.disconnect();
+    effectsOutputGain = null;
+  }
+
+  masterGain = synthContext.createGain();
+  masterGain.gain.value = parseFloat(document.getElementById('masterVolume').value) || 0.6;
+  masterGain.connect(synthContext.destination);
+
+  effectsInputGain = synthContext.createGain();
+  effectsInputGain.gain.value = 1;
+
+  effectsOutputGain = synthContext.createGain();
+  effectsOutputGain.gain.value = 1;
+
+  // Delay
+  delayNode = synthContext.createDelay(2);
+  delayNode.delayTime.value = 0.3;
+  const delayFeedback = synthContext.createGain();
+  delayFeedback.gain.value = 0.3;
+  delayNode.connect(delayFeedback);
+  delayFeedback.connect(delayNode);
+  delayWetGain = synthContext.createGain();
+  delayWetGain.gain.value = 0;
+  delayDryGain = synthContext.createGain();
+  delayDryGain.gain.value = 1;
+  delayNode.connect(delayWetGain);
+
+  // Reverb
+  reverbNode = synthContext.createConvolver();
+  const length = 2;
+  const sampleRate = synthContext.sampleRate;
+  const buffer = synthContext.createBuffer(2, sampleRate * length, sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch);
+    for (let i = 0; i < data.length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleRate * 0.5));
+    }
+  }
+  reverbNode.buffer = buffer;
+  reverbWetGain = synthContext.createGain();
+  reverbWetGain.gain.value = 0;
+  reverbDryGain = synthContext.createGain();
+  reverbDryGain.gain.value = 1;
+  reverbNode.connect(reverbWetGain);
+
+  // Chorus
+  chorusNode = synthContext.createDelay(0.02);
+  chorusNode.delayTime.value = 0.01;
+  const chorusLFO = synthContext.createOscillator();
+  chorusLFO.type = 'sine';
+  chorusLFO.frequency.value = 0.5;
+  const chorusGain = synthContext.createGain();
+  chorusGain.gain.value = 0.005;
+  chorusLFO.connect(chorusGain);
+  chorusGain.connect(chorusNode.delayTime);
+  chorusLFO.start();
+  chorusWetGain = synthContext.createGain();
+  chorusWetGain.gain.value = 0;
+  chorusDryGain = synthContext.createGain();
+  chorusDryGain.gain.value = 1;
+  chorusNode.connect(chorusWetGain);
+
+  // Phaser
+  phaserNode = synthContext.createDelay(0.003);
+  phaserNode.delayTime.value = 0.001;
+  const phaserLFO = synthContext.createOscillator();
+  phaserLFO.type = 'sine';
+  phaserLFO.frequency.value = 0.2;
+  const phaserGain = synthContext.createGain();
+  phaserGain.gain.value = 0.001;
+  phaserLFO.connect(phaserGain);
+  phaserGain.connect(phaserNode.delayTime);
+  phaserLFO.start();
+  phaserWetGain = synthContext.createGain();
+  phaserWetGain.gain.value = 0;
+  phaserDryGain = synthContext.createGain();
+  phaserDryGain.gain.value = 1;
+  phaserNode.connect(phaserWetGain);
+
+  // Flanger
+  flangerNode = synthContext.createDelay(0.005);
+  flangerNode.delayTime.value = 0.002;
+  const flangerFeedback = synthContext.createGain();
+  flangerFeedback.gain.value = 0.5;
+  flangerNode.connect(flangerFeedback);
+  flangerFeedback.connect(flangerNode);
+  const flangerLFO = synthContext.createOscillator();
+  flangerLFO.type = 'sine';
+  flangerLFO.frequency.value = 0.3;
+  const flangerGain2 = synthContext.createGain();
+  flangerGain2.gain.value = 0.002;
+  flangerLFO.connect(flangerGain2);
+  flangerGain2.connect(flangerNode.delayTime);
+  flangerLFO.start();
+  flangerWetGain = synthContext.createGain();
+  flangerWetGain.gain.value = 0;
+  flangerDryGain = synthContext.createGain();
+  flangerDryGain.gain.value = 1;
+  flangerNode.connect(flangerWetGain);
+
+  rebuildEffectChain();
+}
+
+function rebuildEffectChain() {
+  if (!synthContext || !effectsInputGain) return;
+  effectsInputGain.disconnect();
+  if (delayWetGain) delayWetGain.disconnect();
+  if (delayDryGain) delayDryGain.disconnect();
+  if (reverbWetGain) reverbWetGain.disconnect();
+  if (reverbDryGain) reverbDryGain.disconnect();
+  if (chorusWetGain) chorusWetGain.disconnect();
+  if (chorusDryGain) chorusDryGain.disconnect();
+  if (phaserWetGain) phaserWetGain.disconnect();
+  if (phaserDryGain) phaserDryGain.disconnect();
+  if (flangerWetGain) flangerWetGain.disconnect();
+  if (flangerDryGain) flangerDryGain.disconnect();
+  if (bitcrushNode) bitcrushNode.disconnect();
+
+  let current = effectsInputGain;
+
+  if (effectStates.bitcrush) {
+    const intensity = parseFloat(document.getElementById('bitcrushIntensity').value) || 0.6;
+    if (!bitcrushNode) {
+      bitcrushNode = createBitcrusherNode(intensity);
+    } else {
+      updateBitcrusherIntensity(intensity);
+    }
+    if (bitcrushNode) {
+      current.connect(bitcrushNode);
+      current = bitcrushNode;
+    }
+  } else {
+    if (bitcrushNode) {
+      bitcrushNode.disconnect();
+      bitcrushNode = null;
+    }
+  }
+
+  if (effectStates.delay) {
+    const mix = parseFloat(document.getElementById('delayMix').value) || 0.3;
+    delayWetGain.gain.setValueAtTime(mix, synthContext.currentTime);
+    delayDryGain.gain.setValueAtTime(1 - mix, synthContext.currentTime);
+    current.connect(delayNode);
+    current.connect(delayDryGain);
+    const sumDelay = synthContext.createGain();
+    delayDryGain.connect(sumDelay);
+    delayWetGain.connect(sumDelay);
+    current = sumDelay;
+  } else {
+    const bypass = synthContext.createGain();
+    current.connect(bypass);
+    current = bypass;
+  }
+
+  if (effectStates.reverb) {
+    const mix = parseFloat(document.getElementById('reverbMix').value) || 0.2;
+    reverbWetGain.gain.setValueAtTime(mix, synthContext.currentTime);
+    reverbDryGain.gain.setValueAtTime(1 - mix, synthContext.currentTime);
+    current.connect(reverbNode);
+    current.connect(reverbDryGain);
+    const sumReverb = synthContext.createGain();
+    reverbDryGain.connect(sumReverb);
+    reverbWetGain.connect(sumReverb);
+    current = sumReverb;
+  } else {
+    const bypass = synthContext.createGain();
+    current.connect(bypass);
+    current = bypass;
+  }
+
+  if (effectStates.chorus) {
+    const intensity = parseFloat(document.getElementById('chorusIntensity').value) || 0;
+    chorusWetGain.gain.setValueAtTime(intensity * 0.5, synthContext.currentTime);
+    chorusDryGain.gain.setValueAtTime(1 - intensity * 0.5, synthContext.currentTime);
+    current.connect(chorusNode);
+    current.connect(chorusDryGain);
+    const sumChorus = synthContext.createGain();
+    chorusDryGain.connect(sumChorus);
+    chorusWetGain.connect(sumChorus);
+    current = sumChorus;
+  } else {
+    const bypass = synthContext.createGain();
+    current.connect(bypass);
+    current = bypass;
+  }
+
+  if (effectStates.phaser) {
+    const intensity = parseFloat(document.getElementById('phaserIntensity').value) || 0;
+    phaserWetGain.gain.setValueAtTime(intensity * 0.5, synthContext.currentTime);
+    phaserDryGain.gain.setValueAtTime(1 - intensity * 0.5, synthContext.currentTime);
+    current.connect(phaserNode);
+    current.connect(phaserDryGain);
+    const sumPhaser = synthContext.createGain();
+    phaserDryGain.connect(sumPhaser);
+    phaserWetGain.connect(sumPhaser);
+    current = sumPhaser;
+  } else {
+    const bypass = synthContext.createGain();
+    current.connect(bypass);
+    current = bypass;
+  }
+
+  if (effectStates.flanger) {
+    const intensity = parseFloat(document.getElementById('flangerIntensity').value) || 0;
+    flangerWetGain.gain.setValueAtTime(intensity * 0.5, synthContext.currentTime);
+    flangerDryGain.gain.setValueAtTime(1 - intensity * 0.5, synthContext.currentTime);
+    current.connect(flangerNode);
+    current.connect(flangerDryGain);
+    const sumFlanger = synthContext.createGain();
+    flangerDryGain.connect(sumFlanger);
+    flangerWetGain.connect(sumFlanger);
+    current = sumFlanger;
+  } else {
+    const bypass = synthContext.createGain();
+    current.connect(bypass);
+    current = bypass;
+  }
+
+  current.connect(effectsOutputGain);
+  effectsOutputGain.connect(masterGain);
+}
+
+// ---- Utilitaires ----
+function getArpMode() { return document.getElementById('arpMode').value; }
+function getArpSpeedBPM() { return parseInt(document.getElementById('arpSpeed').value) || 120; }
+function getArpIntervalMs() { return (60 / getArpSpeedBPM()) * 1000 / 4; }
+function getArpSourceNotes() {
+  if (holdActive && heldNotes.size > 0) return heldNotes;
+  return activeKeys;
+}
+function getNoteFrequency(noteIndex) {
+  const base = noteIndex % 12;
+  const oct = Math.floor(noteIndex / 12) + currentOctaveOffset;
+  return freqBase[base] * Math.pow(2, oct - 4);
+}
+function getSynthParams() {
+  return {
+    wave: document.getElementById('synth-wave').value,
+    attack: parseFloat(document.getElementById('synth-attack').value) || 0.01,
+    release: parseFloat(document.getElementById('synth-release').value) || 0.3,
+    filterFreq: parseFloat(document.getElementById('synth-filter').value) || 1000,
+    resonance: parseFloat(document.getElementById('synth-resonance').value) || 10,
+    lfoRate: parseFloat(document.getElementById('synth-lfo-rate').value) || 0,
+    lfoDepth: parseFloat(document.getElementById('synth-lfo-depth').value) || 0,
+    subMix: parseFloat(document.getElementById('synth-sub').value) || 0,
+    noiseMix: parseFloat(document.getElementById('synth-noise').value) || 0,
+    detune: parseFloat(document.getElementById('synth-detune').value) || 0,
+    envMod: parseFloat(document.getElementById('envMod').value) || 0,
+    wahActive: effectStates.wah,
+    wahIntensity: parseFloat(document.getElementById('wahIntensity').value) || 0,
+    wahTime: parseFloat(document.getElementById('wahTime').value) || 0.5,
+    glideActive: effectStates.glide,
+    glideTime: parseFloat(document.getElementById('glideTime').value) / 1000 || 0.05,
+    bitcrushActive: effectStates.bitcrush,
+    bitcrushIntensity: parseFloat(document.getElementById('bitcrushIntensity').value) || 0.6,
+    pitchBendSemitones: parseFloat(document.getElementById('pitchBend').value) / 100 * 20 || 0,
+    delayMix: parseFloat(document.getElementById('delayMix').value) || 0.3,
+    reverbMix: parseFloat(document.getElementById('reverbMix').value) || 0.2,
+    chorusIntensity: parseFloat(document.getElementById('chorusIntensity').value) || 0,
+    phaserIntensity: parseFloat(document.getElementById('phaserIntensity').value) || 0,
+    flangerIntensity: parseFloat(document.getElementById('flangerIntensity').value) || 0,
+    masterVolume: parseFloat(document.getElementById('masterVolume').value) || 0.6,
+    effectStates: { ...effectStates }
+  };
+}
+
+// ---- Gestion du LFO sur les notes actives ----
+function ensureLFOForNote(data, params) {
+    if (!synthContext) return;
+    const now = synthContext.currentTime;
+    const transition = 0.02;
+
+    if (params.lfoRate > 0 && params.lfoDepth > 0) {
+        if (!data.lfo) {
+            data.lfo = synthContext.createOscillator();
+            data.lfoGain = synthContext.createGain();
+            data.lfo.type = 'sine';
+            data.lfo.frequency.value = params.lfoRate;
+            data.lfoGain.gain.value = params.lfoDepth * 100;
+            data.lfo.connect(data.lfoGain);
+            data.lfoGain.connect(data.osc.frequency);
+            data.lfo.start(now);
+        } else {
+            data.lfo.frequency.linearRampToValueAtTime(params.lfoRate, now + transition);
+            data.lfoGain.gain.linearRampToValueAtTime(params.lfoDepth * 100, now + transition);
+        }
+    } else {
+        if (data.lfo) {
+            try { data.lfo.stop(now + transition); } catch(e) {}
+            data.lfo.disconnect();
+            data.lfo = null;
+            data.lfoGain = null;
+        }
+    }
+}
+
+// ---- Gestion du pitch bend sur les notes actives ----
+function applyPitchBendToNote(data, semitones) {
+    if (!synthContext || !data.osc) return;
+    const now = synthContext.currentTime;
+    const ramp = 0.02;
+    const detuneRatio = Math.pow(2, data.detune / 1200);
+    const pitchFactor = Math.pow(2, semitones / 12);
+    const newFreq = data.baseFreq * detuneRatio * pitchFactor;
+    data.osc.frequency.linearRampToValueAtTime(newFreq, now + ramp);
+}
+
+// ---- Gestion des notes ----
+function stopAllSustainedNotes() {
+  activeNotesMap.forEach((data, idx) => {
+    try {
+      data.gain.gain.cancelScheduledValues(synthContext.currentTime);
+      data.gain.gain.setValueAtTime(0, synthContext.currentTime);
+      data.osc.stop(synthContext.currentTime);
+      if (data.lfo) data.lfo.stop();
+      if (data.subOsc) data.subOsc.stop();
+      if (data.noiseNode) data.noiseNode.stop();
+    } catch(e) {}
+    document.querySelectorAll('.piano-key').forEach(k => {
+      if (parseInt(k.dataset.noteIndex) === idx) k.classList.remove('active');
+    });
+  });
+  activeNotesMap.clear();
+}
+
+function playNoteSustained(noteIndex) {
+  if (activeNotesMap.has(noteIndex)) return;
+  if (arpActive) return;
+  const params = getSynthParams();
+  const baseFreq = getNoteFrequency(noteIndex);
+  const detuneRatio = Math.pow(2, params.detune / 1200);
+  const pitchFactor = Math.pow(2, params.pitchBendSemitones / 12);
+  let targetFreq = baseFreq * detuneRatio * pitchFactor;
+
+  if (!synthContext) {
+    synthContext = new (window.AudioContext || window.webkitAudioContext)();
+    initEffectsBus();
+  }
+
+  const osc = synthContext.createOscillator();
+  const gain = synthContext.createGain();
+  const filter = synthContext.createBiquadFilter();
+  osc.type = params.wave;
+
+  let startFreq = targetFreq;
+  if (params.glideActive && lastGlideFrequency > 0) {
+    startFreq = lastGlideFrequency;
+  }
+  osc.frequency.setValueAtTime(startFreq, synthContext.currentTime);
+  if (params.glideActive && params.glideTime > 0 && lastGlideFrequency > 0) {
+    osc.frequency.exponentialRampToValueAtTime(targetFreq, synthContext.currentTime + params.glideTime);
+  } else {
+    osc.frequency.setValueAtTime(targetFreq, synthContext.currentTime);
+  }
+  osc.detune.value = params.detune;
+  lastGlideFrequency = targetFreq;
+
+  filter.type = 'lowpass';
+  filter.frequency.value = params.filterFreq;
+  filter.Q.value = params.resonance;
+
+  if (params.envMod > 0) {
+    const envAmount = params.envMod * 3000;
+    const targetFilterFreq = params.filterFreq + envAmount;
+    filter.frequency.cancelScheduledValues(synthContext.currentTime);
+    filter.frequency.setValueAtTime(params.filterFreq, synthContext.currentTime);
+    filter.frequency.linearRampToValueAtTime(targetFilterFreq, synthContext.currentTime + params.attack);
+    filter._baseFreq = params.filterFreq;
+  }
+
+  let wahFilter = null;
+  if (params.wahActive && params.wahIntensity > 0) {
+    wahFilter = synthContext.createBiquadFilter();
+    wahFilter.type = 'bandpass';
+    wahFilter.frequency.value = 100;
+    wahFilter.Q.value = 8;
+    const startFreqWah = 100;
+    const endFreqWah = 100 + params.wahIntensity * 5900;
+    const duration = params.wahTime;
+    wahFilter.frequency.setValueAtTime(startFreqWah, synthContext.currentTime);
+    wahFilter.frequency.linearRampToValueAtTime(endFreqWah, synthContext.currentTime + duration);
+  }
+
+  let lfo = null, lfoGain = null;
+  if (params.lfoRate > 0 && params.lfoDepth > 0) {
+    lfo = synthContext.createOscillator();
+    lfoGain = synthContext.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.value = params.lfoRate;
+    lfoGain.gain.value = params.lfoDepth * 100;
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+    lfo.start(synthContext.currentTime);
+  }
+
+  const subOsc = synthContext.createOscillator();
+  const subGain = synthContext.createGain();
+  subOsc.type = 'square';
+  subOsc.frequency.value = targetFreq / 2;
+  subGain.gain.value = params.subMix * 0.5;
+  subOsc.connect(subGain);
+  subGain.connect(filter);
+  subOsc.start(synthContext.currentTime);
+
+  const bufSize = 2 * synthContext.sampleRate;
+  const buf = synthContext.createBuffer(1, bufSize, synthContext.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+  const noiseNode = synthContext.createBufferSource();
+  noiseNode.buffer = buf;
+  noiseNode.loop = true;
+  const noiseGain = synthContext.createGain();
+  noiseGain.gain.value = params.noiseMix * 0.3;
+  noiseNode.connect(noiseGain);
+  noiseGain.connect(filter);
+  noiseNode.start(synthContext.currentTime);
+
+  gain.gain.setValueAtTime(0, synthContext.currentTime);
+  gain.gain.linearRampToValueAtTime(1, synthContext.currentTime + params.attack);
+
+  osc.connect(filter);
+  if (wahFilter) {
+    filter.connect(wahFilter);
+    wahFilter.connect(gain);
+  } else {
+    filter.connect(gain);
+  }
+  gain.connect(effectsInputGain);
+  osc.start(synthContext.currentTime);
+
+  const noteData = {
+    noteIndex, osc, gain, filter, wahFilter, lfo, lfoGain, subOsc, subGain, noiseNode, noiseGain,
+    startTime: synthContext.currentTime,
+    attack: params.attack,
+    release: params.release,
+    freq: targetFreq,
+    baseFreq: baseFreq,
+    detune: params.detune,
+    glideActive: params.glideActive,
+    glideTime: params.glideTime,
+    previousFreq: startFreq,
+    wahActive: params.wahActive,
+    wahIntensity: params.wahIntensity,
+    wahTime: params.wahTime,
+    envMod: params.envMod,
+    pitchBendSemitones: params.pitchBendSemitones
+  };
+  activeNotesMap.set(noteIndex, noteData);
+  document.querySelectorAll('.piano-key').forEach(k => {
+    if (parseInt(k.dataset.noteIndex) === noteIndex) k.classList.add('active');
+  });
+}
+
+function releaseSustainedNote(noteIndex) {
+  const data = activeNotesMap.get(noteIndex);
+  if (!data) return;
+  const now = synthContext.currentTime;
+  const elapsed = now - data.startTime;
+  const releaseStart = data.startTime + Math.min(elapsed, 1);
+  const release = data.release;
+
+  if (data.envMod > 0 && data.filter) {
+    const baseFreq = data.filter._baseFreq || 1000;
+    data.filter.frequency.cancelScheduledValues(now);
+    data.filter.frequency.linearRampToValueAtTime(baseFreq, now + release);
+  }
+
+  if (release <= 0.001) {
+    data.gain.gain.cancelScheduledValues(now);
+    data.gain.gain.setValueAtTime(0, now);
+    try { data.osc.stop(now); } catch(e) {}
+    if (data.lfo) { try { data.lfo.stop(now); } catch(e) {} }
+    if (data.subOsc) { try { data.subOsc.stop(now); } catch(e) {} }
+    if (data.noiseNode) { try { data.noiseNode.stop(now); } catch(e) {} }
+  } else {
+    data.gain.gain.cancelScheduledValues(releaseStart);
+    data.gain.gain.setValueAtTime(1, releaseStart);
+    data.gain.gain.linearRampToValueAtTime(0, releaseStart + release);
+    const stopTime = releaseStart + release + 0.05;
+    setTimeout(() => {
+      try { data.osc.stop(); } catch(e) {}
+      if (data.lfo) { try { data.lfo.stop(); } catch(e) {} }
+      if (data.subOsc) { try { data.subOsc.stop(); } catch(e) {} }
+      if (data.noiseNode) { try { data.noiseNode.stop(); } catch(e) {} }
+    }, (stopTime - now) * 1000 + 50);
+  }
+  activeNotesMap.delete(noteIndex);
+  document.querySelectorAll('.piano-key').forEach(k => {
+    if (parseInt(k.dataset.noteIndex) === noteIndex) k.classList.remove('active');
+  });
+}
+
+// ---- Arpège ----
+function toggleArpeggiator() {
+  arpActive = !arpActive;
+  const btn = document.getElementById('arpToggle');
+  if (arpActive) {
+    btn.classList.add('active');
+    btn.textContent = 'Arpégiateur (ON)';
+    stopAllSustainedNotes();
+    const src = getArpSourceNotes();
+    if (src.size > 0) startArpeggio(src);
+  } else {
+    btn.classList.remove('active');
+    btn.textContent = 'Arpégiateur';
+    stopArpeggio();
+    if (holdActive && heldNotes.size > 0) playHeldChord();
+    else if (activeKeys.size > 0) activeKeys.forEach(n => playNoteSustained(n));
+  }
+}
+
+function startArpeggio(src) {
+  stopArpeggio();
+  arpNotes = Array.from(src).sort((a,b) => a-b);
+  if (arpNotes.length === 0) return;
+  arpCurrentIndex = 0;
+  arpDirection = 1;
+  scheduleArpNote();
+}
+
+function scheduleArpNote() {
+  if (!arpActive || arpNotes.length === 0) { stopArpeggio(); return; }
+  if (currentArpOscillator) {
+    try { currentArpOscillator.stop(synthContext.currentTime); } catch(e) {}
+    currentArpOscillator = null;
+  }
+  if (currentArpGain) {
+    try { currentArpGain.gain.setValueAtTime(0, synthContext.currentTime); } catch(e) {}
+    currentArpGain = null;
+  }
+  const noteIdx = arpNotes[arpCurrentIndex];
+  playArpNote(noteIdx);
+  const mode = getArpMode();
+  switch (mode) {
+    case 'up': arpCurrentIndex = (arpCurrentIndex + 1) % arpNotes.length; break;
+    case 'down': arpCurrentIndex = (arpCurrentIndex - 1 + arpNotes.length) % arpNotes.length; break;
+    case 'updown':
+      let nxt = arpCurrentIndex + arpDirection;
+      if (nxt >= arpNotes.length) { nxt = arpNotes.length - 2; arpDirection = -1; }
+      else if (nxt < 0) { nxt = 1; arpDirection = 1; }
+      if (nxt < 0 || nxt >= arpNotes.length) nxt = 0;
+      arpCurrentIndex = nxt; break;
+    case 'random': arpCurrentIndex = Math.floor(Math.random() * arpNotes.length); break;
+    default: arpCurrentIndex = (arpCurrentIndex + 1) % arpNotes.length;
+  }
+  const interval = getArpIntervalMs();
+  arpTimerId = setTimeout(() => {
+    const src = getArpSourceNotes();
+    const current = Array.from(src).sort((a,b) => a-b);
+    if (current.length === 0) { stopArpeggio(); return; }
+    if (JSON.stringify(current) !== JSON.stringify(arpNotes)) {
+      arpNotes = current;
+      arpCurrentIndex = 0;
+      if (mode === 'updown') arpDirection = 1;
+    }
+    scheduleArpNote();
+  }, interval);
+}
+
+function stopArpeggio() {
+  if (arpTimerId) { clearTimeout(arpTimerId); arpTimerId = null; }
+  if (currentArpOscillator) {
+    try { currentArpOscillator.stop(synthContext.currentTime); } catch(e) {}
+    currentArpOscillator = null;
+  }
+  if (currentArpGain) {
+    try { currentArpGain.gain.setValueAtTime(0, synthContext.currentTime); } catch(e) {}
+    currentArpGain = null;
+  }
+}
+
+function playArpNote(noteIndex) {
+  if (!synthContext) {
+    synthContext = new (window.AudioContext || window.webkitAudioContext)();
+    initEffectsBus();
+  }
+  const params = getSynthParams();
+  const baseFreq = getNoteFrequency(noteIndex);
+  const detuneRatio = Math.pow(2, params.detune / 1200);
+  const pitchFactor = Math.pow(2, params.pitchBendSemitones / 12);
+  const freq = baseFreq * detuneRatio * pitchFactor;
+  const osc = synthContext.createOscillator();
+  const gain = synthContext.createGain();
+  const filter = synthContext.createBiquadFilter();
+  osc.type = params.wave;
+  osc.frequency.value = freq;
+  osc.detune.value = params.detune;
+  filter.type = 'lowpass';
+  filter.frequency.value = params.filterFreq;
+  filter.Q.value = params.resonance;
+
+  if (params.envMod > 0) {
+    const envAmount = params.envMod * 3000;
+    const targetFilterFreq = params.filterFreq + envAmount;
+    filter.frequency.cancelScheduledValues(synthContext.currentTime);
+    filter.frequency.setValueAtTime(params.filterFreq, synthContext.currentTime);
+    filter.frequency.linearRampToValueAtTime(targetFilterFreq, synthContext.currentTime + 0.01);
+    filter._baseFreq = params.filterFreq;
+  }
+
+  let wahFilter = null;
+  if (params.wahActive && params.wahIntensity > 0) {
+    wahFilter = synthContext.createBiquadFilter();
+    wahFilter.type = 'bandpass';
+    wahFilter.frequency.value = 100;
+    wahFilter.Q.value = 8;
+    const startFreqWah = 100;
+    const endFreqWah = 100 + params.wahIntensity * 5900;
+    const duration = params.wahTime;
+    wahFilter.frequency.setValueAtTime(startFreqWah, synthContext.currentTime);
+    wahFilter.frequency.linearRampToValueAtTime(endFreqWah, synthContext.currentTime + duration);
+  }
+
+  const duration = Math.max(0.03, getArpIntervalMs() / 1000 - 0.01);
+  gain.gain.setValueAtTime(0, synthContext.currentTime);
+  gain.gain.linearRampToValueAtTime(1, synthContext.currentTime + 0.01);
+  gain.gain.setValueAtTime(1, synthContext.currentTime + duration - 0.01);
+  gain.gain.linearRampToValueAtTime(0, synthContext.currentTime + duration);
+
+  osc.connect(filter);
+  if (wahFilter) {
+    filter.connect(wahFilter);
+    wahFilter.connect(gain);
+  } else {
+    filter.connect(gain);
+  }
+  gain.connect(effectsInputGain);
+  osc.start(synthContext.currentTime);
+  osc.stop(synthContext.currentTime + duration + 0.01);
+  currentArpOscillator = osc;
+  currentArpGain = gain;
+}
+
+// ---- Hold ----
+function toggleHold() {
+  holdActive = !holdActive;
+  const btn = document.getElementById('holdToggle');
+  if (holdActive) {
+    btn.classList.add('active');
+    btn.textContent = 'Hold (ON)';
+    if (activeKeys.size > 0) {
+      heldNotes = new Set(activeKeys);
+      if (!arpActive) {
+        stopAllSustainedNotes();
+        playHeldChord();
+      } else {
+        const src = getArpSourceNotes();
+        if (src.size > 0) startArpeggio(src);
+      }
+    }
+  } else {
+    btn.classList.remove('active');
+    btn.textContent = 'Hold';
+    heldNotes.clear();
+    stopAllSustainedNotes();
+    if (activeKeys.size > 0) activeKeys.forEach(n => playNoteSustained(n));
+    if (arpActive) {
+      const src = getArpSourceNotes();
+      if (src.size > 0) startArpeggio(src);
+    }
+  }
+}
+
+function playHeldChord() {
+  document.querySelectorAll('.piano-key').forEach(k => k.classList.remove('active'));
+  if (!arpActive) {
+    stopAllSustainedNotes();
+    heldNotes.forEach(n => playNoteSustained(n));
+  }
+  heldNotes.forEach(n => {
+    document.querySelectorAll(`.piano-key[data-note-index="${n}"]`).forEach(k => k.classList.add('active'));
+  });
+  if (arpActive) {
+    const src = getArpSourceNotes();
+    if (src.size > 0) startArpeggio(src);
+  }
+}
+
+function handleHoldKeyDown(noteIndex) {
+  activeKeys.add(noteIndex);
+  holdPending.add(noteIndex);
+  if (holdTimer) clearTimeout(holdTimer);
+  holdTimer = setTimeout(() => {
+    heldNotes = new Set(holdPending);
+    holdPending.clear();
+    holdTimer = null;
+    if (heldNotes.size > 0) playHeldChord();
+    else if (!arpActive) stopAllSustainedNotes();
+  }, HOLD_DELAY);
+}
+
+function handleHoldKeyUp(noteIndex) {
+  activeKeys.delete(noteIndex);
+  holdPending.delete(noteIndex);
+  if (holdTimer && holdPending.size === 0) {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+  }
+}
+
+// ---- Points d'entrée ----
+function playNote(noteIndex) {
+  if (holdActive) {
+    handleHoldKeyDown(noteIndex);
+    if (arpActive) {
+      const src = getArpSourceNotes();
+      if (src.size > 0) startArpeggio(src);
+    }
+    return;
+  }
+  if (arpActive) {
+    if (!activeKeys.has(noteIndex)) {
+      activeKeys.add(noteIndex);
+      const src = getArpSourceNotes();
+      if (src.size > 0) startArpeggio(src);
+    }
+    document.querySelectorAll('.piano-key').forEach(k => {
+      if (parseInt(k.dataset.noteIndex) === noteIndex) k.classList.add('active');
+    });
+    return;
+  }
+  if (!activeKeys.has(noteIndex)) {
+    activeKeys.add(noteIndex);
+    playNoteSustained(noteIndex);
+  }
+}
+
+function releaseNote(noteIndex) {
+  if (holdActive) {
+    handleHoldKeyUp(noteIndex);
+    return;
+  }
+  if (arpActive) {
+    if (activeKeys.has(noteIndex)) {
+      activeKeys.delete(noteIndex);
+      document.querySelectorAll('.piano-key').forEach(k => {
+        if (parseInt(k.dataset.noteIndex) === noteIndex) k.classList.remove('active');
+      });
+      const src = getArpSourceNotes();
+      if (src.size > 0) startArpeggio(src);
+      else stopArpeggio();
+    }
+    return;
+  }
+  if (activeKeys.has(noteIndex)) {
+    activeKeys.delete(noteIndex);
+    releaseSustainedNote(noteIndex);
+  }
+}
+
+// ---- Piano visuel avec glisser ----
+function buildPiano() {
+  const container = document.getElementById('pianoKeys');
+  container.innerHTML = '';
+  const whiteIndices = [0,2,4,5,7,9,11,12,14,16];
+  const blackIndices = [1,3,6,8,10,13,15];
+  const blackWhitePos = [0,1,3,4,5,7,8];
+  const whiteNoteNames = ['C','D','E','F','G','A','B','C','D','E'];
+  
+  let isMouseDown = false;
+  let lastPlayedNote = -1;
+
+  function handleNoteInteraction(idx, event) {
+    if (event) event.preventDefault();
+    if (!isMouseDown && event && event.type === 'mousedown') {
+      isMouseDown = true;
+      lastPlayedNote = idx;
+      playNote(idx);
+    } else if (isMouseDown && idx !== lastPlayedNote) {
+      if (lastPlayedNote !== -1) releaseNote(lastPlayedNote);
+      lastPlayedNote = idx;
+      playNote(idx);
+    }
+  }
+
+  function handleMouseUp() {
+    if (isMouseDown && lastPlayedNote !== -1) {
+      releaseNote(lastPlayedNote);
+      lastPlayedNote = -1;
+    }
+    isMouseDown = false;
+  }
+
+  document.addEventListener('mouseup', handleMouseUp);
+
+  whiteIndices.forEach((idx, pos) => {
+    const key = document.createElement('div');
+    key.className = 'piano-key white';
+    key.dataset.noteIndex = idx;
+    const label = document.createElement('span');
+    label.className = 'key-label';
+    label.textContent = whiteNoteNames[pos % 7];
+    key.appendChild(label);
+    key.addEventListener('mousedown', (e) => { e.preventDefault(); handleNoteInteraction(idx, e); });
+    key.addEventListener('mouseenter', (e) => { if (isMouseDown) { handleNoteInteraction(idx, e); } });
+    key.addEventListener('touchstart', e => { e.preventDefault(); playNote(idx); });
+    key.addEventListener('touchend', e => { e.preventDefault(); releaseNote(idx); });
+    container.appendChild(key);
+  });
+
+  requestAnimationFrame(() => {
+    const whiteKeys = container.querySelectorAll('.piano-key.white');
+    if (whiteKeys.length === 0) return;
+    const containerRect = container.getBoundingClientRect();
+    const rects = [];
+    whiteKeys.forEach(k => {
+      const r = k.getBoundingClientRect();
+      rects.push({ left: r.left - containerRect.left, right: r.right - containerRect.left, width: r.width });
+    });
+    blackIndices.forEach((idx, bpos) => {
+      const wpos = blackWhitePos[bpos];
+      const leftW = rects[wpos];
+      const rightW = rects[wpos + 1];
+      if (leftW && rightW) {
+        const center = (leftW.right + rightW.left) / 2;
+        const bw = leftW.width * 0.55;
+        const bl = center - bw / 2;
+        const key = container.querySelector(`.piano-key.black[data-note-index="${idx}"]`);
+        if (key) {
+          key.style.left = (bl / containerRect.width * 100) + '%';
+          key.style.width = (bw / containerRect.width * 100) + '%';
+        } else {
+          const k = document.createElement('div');
+          k.className = 'piano-key black';
+          k.dataset.noteIndex = idx;
+          k.style.left = (bl / containerRect.width * 100) + '%';
+          k.style.width = (bw / containerRect.width * 100) + '%';
+          const label = document.createElement('span');
+          label.className = 'key-label';
+          label.textContent = notes[idx % 12];
+          k.appendChild(label);
+          k.addEventListener('mousedown', (e) => { e.preventDefault(); handleNoteInteraction(idx, e); });
+          k.addEventListener('mouseenter', (e) => { if (isMouseDown) { handleNoteInteraction(idx, e); } });
+          k.addEventListener('touchstart', e => { e.preventDefault(); playNote(idx); });
+          k.addEventListener('touchend', e => { e.preventDefault(); releaseNote(idx); });
+          container.appendChild(k);
+        }
+      }
+    });
+  });
+}
+
+function setOctave(offset) {
+  currentOctaveOffset = offset;
+  document.querySelectorAll('.piano-toolbar button').forEach(b => b.classList.remove('active'));
+  const ids = ['octave-low', 'octave-mid', 'octave-high'];
+  const idxMap = { 2:0, 3:1, 4:2 };
+  const idx = idxMap[offset] || 1;
+  document.getElementById(ids[idx]).classList.add('active');
+  stopAllSustainedNotes();
+  if (holdActive && heldNotes.size > 0) playHeldChord();
+  else if (activeKeys.size > 0) activeKeys.forEach(n => playNoteSustained(n));
+  if (arpActive) {
+    const src = getArpSourceNotes();
+    if (src.size > 0) startArpeggio(src);
+  }
+}
+
+// ---- Gestion des presets ----
+function loadPresetsFromStorage() {
+  try {
+    const data = localStorage.getItem('djJUL_presets');
+    if (data) {
+      presets = JSON.parse(data);
+      while (presets.length < 10) {
+        presets.push({ name: `Preset ${presets.length+1}`, params: null });
+      }
+      presets = presets.slice(0, 10);
+    } else {
+      presets = [];
+      for (let i = 0; i < 10; i++) {
+        presets.push({ name: `Preset ${i+1}`, params: null });
+      }
+      savePresetsToStorage();
+    }
+  } catch(e) {
+    presets = [];
+    for (let i = 0; i < 10; i++) {
+      presets.push({ name: `Preset ${i+1}`, params: null });
+    }
+    savePresetsToStorage();
+  }
+  renderPresets();
+}
+
+function savePresetsToStorage() {
+  localStorage.setItem('djJUL_presets', JSON.stringify(presets));
+}
+
+function renderPresets() {
+  const grid = document.getElementById('presetGrid');
+  grid.innerHTML = '';
+  presets.forEach((preset, index) => {
+    const div = document.createElement('div');
+    div.className = 'preset-item' + (saveMode ? ' save-mode' : '');
+    if (saveMode) {
+      div.style.cursor = 'pointer';
+      div.title = 'Cliquer pour sauvegarder dans ce preset';
+    } else {
+      div.title = preset.params ? 'Cliquer pour charger' : 'Vide';
+    }
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'preset-name';
+    nameSpan.textContent = preset.name || `Preset ${index+1}`;
+    if (preset.params) {
+      nameSpan.style.color = '#a855f7';
+    } else {
+      nameSpan.style.color = '#555';
+    }
+    div.addEventListener('click', () => {
+      if (saveMode) {
+        savePresetToSlot(index);
+      } else {
+        loadPreset(index);
+      }
+    });
+
+    const actions = document.createElement('div');
+    actions.className = 'preset-actions';
+
+    const renameBtn = document.createElement('button');
+    renameBtn.className = 'rename-btn';
+    renameBtn.innerHTML = '<i class="fas fa-pen"></i>';
+    renameBtn.title = 'Renommer';
+    renameBtn.onclick = (e) => { e.stopPropagation(); openRenamePresetModal(index); };
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.className = 'delete-btn';
+    deleteBtn.innerHTML = '<i class="fas fa-trash"></i>';
+    deleteBtn.title = 'Effacer le preset';
+    deleteBtn.onclick = (e) => { e.stopPropagation(); deletePreset(index); };
+
+    actions.appendChild(renameBtn);
+    actions.appendChild(deleteBtn);
+    div.appendChild(nameSpan);
+    div.appendChild(actions);
+    grid.appendChild(div);
+  });
+}
+
+function enterSaveMode() {
+  saveMode = true;
+  const btn = document.getElementById('savePresetBtn');
+  btn.textContent = 'Annuler';
+  btn.style.borderColor = '#a855f7';
+  btn.style.color = '#a855f7';
+  renderPresets();
+  showToast('info', 'Cliquez sur un preset pour y sauvegarder la config actuelle');
+  if (window._saveModeTimeout) clearTimeout(window._saveModeTimeout);
+  window._saveModeTimeout = setTimeout(() => {
+    exitSaveMode();
+  }, 10000);
+}
+
+function exitSaveMode() {
+  saveMode = false;
+  const btn = document.getElementById('savePresetBtn');
+  btn.textContent = 'Enregistrer';
+  btn.style.borderColor = 'rgba(255,255,255,0.1)';
+  btn.style.color = '#aaa';
+  renderPresets();
+  if (window._saveModeTimeout) {
+    clearTimeout(window._saveModeTimeout);
+    window._saveModeTimeout = null;
+  }
+}
+
+function savePresetToSlot(index) {
+  const params = getSynthParams();
+  delete params.pitchBendSemitones;
+  presets[index].params = params;
+  if (presets[index].name === `Preset ${index+1}` && !presets[index].params) {
+    presets[index].name = `Mon preset ${index+1}`;
+  }
+  savePresetsToStorage();
+  exitSaveMode();
+  renderPresets();
+  showToast('success', `Preset "${presets[index].name}" enregistré`);
+}
+
+function loadPreset(index) {
+  const preset = presets[index];
+  if (!preset || !preset.params) {
+    showToast('info', 'Ce preset est vide.');
+    return;
+  }
+  const p = preset.params;
+  document.getElementById('synth-wave').value = p.wave || 'sine';
+  document.getElementById('synth-attack').value = p.attack || 0.01;
+  document.getElementById('synth-release').value = p.release || 0.3;
+  document.getElementById('synth-filter').value = p.filterFreq || 1000;
+  document.getElementById('synth-resonance').value = p.resonance || 10;
+  document.getElementById('synth-lfo-rate').value = p.lfoRate || 0;
+  document.getElementById('synth-lfo-depth').value = p.lfoDepth || 0;
+  document.getElementById('synth-sub').value = p.subMix || 0;
+  document.getElementById('synth-noise').value = p.noiseMix || 0;
+  document.getElementById('synth-detune').value = p.detune || 0;
+  document.getElementById('envMod').value = p.envMod || 0;
+  document.getElementById('wahIntensity').value = p.wahIntensity || 0;
+  document.getElementById('wahTime').value = p.wahTime || 0.5;
+  document.getElementById('glideTime').value = (p.glideTime || 0.05) * 1000;
+  document.getElementById('bitcrushIntensity').value = p.bitcrushIntensity || 0.6;
+  document.getElementById('delayMix').value = p.delayMix || 0.3;
+  document.getElementById('reverbMix').value = p.reverbMix || 0.2;
+  document.getElementById('chorusIntensity').value = p.chorusIntensity || 0;
+  document.getElementById('phaserIntensity').value = p.phaserIntensity || 0;
+  document.getElementById('flangerIntensity').value = p.flangerIntensity || 0;
+  document.getElementById('masterVolume').value = p.masterVolume || 0.6;
+
+  if (p.effectStates) {
+    Object.keys(p.effectStates).forEach(key => {
+      const state = p.effectStates[key];
+      if (key === 'bitcrush') {
+        if (state !== effectStates.bitcrush) toggleBitcrush();
+      } else if (key === 'delay' || key === 'reverb' || key === 'chorus' || key === 'phaser' || key === 'flanger') {
+        if (state !== effectStates[key]) toggleEffect(key);
+      } else if (key === 'wah') {
+        if (state !== effectStates.wah) toggleWah();
+      } else if (key === 'glide') {
+        if (state !== effectStates.glide) toggleGlide();
+      }
+    });
+  }
+
+  const allSliders = document.querySelectorAll('.piano-container input[type="range"], .piano-container select');
+  allSliders.forEach(el => {
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+  showToast('success', `Preset "${preset.name}" chargé`);
+}
+
+function deletePreset(index) {
+  presets[index].params = null;
+  presets[index].name = `Preset ${index+1}`;
+  savePresetsToStorage();
+  renderPresets();
+  showToast('info', 'Preset effacé.');
+}
+
+function openRenamePresetModal(index) {
+  renamePresetIndex = index;
+  document.getElementById('renamePresetInput').value = presets[index].name;
+  document.getElementById('renamePresetModal').classList.remove('hidden');
+  setTimeout(() => {
+    document.getElementById('renamePresetInput').focus();
+    document.getElementById('renamePresetInput').select();
+  }, 100);
+}
+function closeRenamePresetModal() {
+  document.getElementById('renamePresetModal').classList.add('hidden');
+  renamePresetIndex = -1;
+}
+function confirmRenamePreset() {
+  if (renamePresetIndex === -1) return;
+  const newName = document.getElementById('renamePresetInput').value.trim();
+  if (newName) {
+    presets[renamePresetIndex].name = newName;
+    savePresetsToStorage();
+    renderPresets();
+  }
+  closeRenamePresetModal();
+}
+
+// ---- Toast notifications ----
+function showToast(type, message) {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.innerHTML = `
+    <span>${message}</span>
+    <button class="toast-close" onclick="this.parentElement.remove()">&times;</button>
+  `;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateX(100px)';
+    setTimeout(() => toast.remove(), 300);
+  }, 4000);
+}
+
+// ---- Gestion de l'image de fond (avec sauvegarde automatique) ----
+function applyBackgroundImage() {
+  const url = document.getElementById('backgroundImageUrl').value.trim();
+  if (!url) {
+    showToast('info', 'Entrez une URL d\'image valide');
+    return;
+  }
+  const img = new Image();
+  img.onload = function() {
+    backgroundImageUrl = url;
+    document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
+    document.getElementById('backgroundImageOverlay').style.display = 'block';
+    localStorage.setItem('djJUL_backgroundImage', url);
+    showToast('success', 'Image de fond appliquée');
+  };
+  img.onerror = function() {
+    showToast('error', 'Image introuvable. Vérifiez l\'URL');
+  };
+  img.src = url;
+}
+
+function clearBackgroundImage() {
+  backgroundImageUrl = '';
+  document.getElementById('backgroundImageOverlay').style.display = 'none';
+  document.getElementById('backgroundImageUrl').value = '';
+  localStorage.removeItem('djJUL_backgroundImage');
+  showToast('info', 'Image de fond effacée');
+}
+
+function loadBackgroundImageFromStorage() {
+  const url = localStorage.getItem('djJUL_backgroundImage');
+  if (url) {
+    document.getElementById('backgroundImageUrl').value = url;
+    backgroundImageUrl = url;
+    document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
+    document.getElementById('backgroundImageOverlay').style.display = 'block';
+  }
+}
+
+function setupAutoSaveBackgroundImage() {
+  const urlInput = document.getElementById('backgroundImageUrl');
+  if (urlInput) {
+    urlInput.addEventListener('change', function() {
+      const url = this.value.trim();
+      if (url) {
+        const img = new Image();
+        img.onload = function() {
+          backgroundImageUrl = url;
+          document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
+          document.getElementById('backgroundImageOverlay').style.display = 'block';
+          localStorage.setItem('djJUL_backgroundImage', url);
+          showToast('success', 'Image de fond sauvegardée');
+        };
+        img.onerror = function() {
+          showToast('error', 'Image introuvable. Vérifiez l\'URL');
+        };
+        img.src = url;
+      }
+    });
+    let saveTimeout;
+    urlInput.addEventListener('input', function() {
+      clearTimeout(saveTimeout);
+      const url = this.value.trim();
+      if (url) {
+        saveTimeout = setTimeout(() => {
+          const img = new Image();
+          img.onload = function() {
+            backgroundImageUrl = url;
+            document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + url + ')';
+            document.getElementById('backgroundImageOverlay').style.display = 'block';
+            localStorage.setItem('djJUL_backgroundImage', url);
+            showToast('success', 'Image de fond sauvegardée');
+          };
+          img.onerror = function() {
+            // Ne pas afficher d'erreur à chaque frappe
+          };
+          img.src = url;
+        }, 800);
+      }
+    });
+  }
+}
+
+// ---- Fonction pour le ticker avec chunks ----
+function updateTickerChunks() {
+  const track = document.getElementById('tickerTrack');
+  if (!track) return;
+  
+  track.innerHTML = '';
+  
+  if (!tickerActive) {
+    track.classList.remove('animating');
+    return;
+  }
+  
+  const text = document.getElementById('tickerText').value || '🎵 DJ JUL - Live en direct !';
+  const color = document.getElementById('tickerColor').value || '#9333ea';
+  const font = document.getElementById('tickerFont').value || 'Inter';
+  const size = parseInt(document.getElementById('tickerSize').value) || 32;
+  const speed = parseInt(document.getElementById('tickerSpeed').value) || 15;
+  
+  const testSpan = document.createElement('span');
+  testSpan.style.visibility = 'hidden';
+  testSpan.style.position = 'absolute';
+  testSpan.style.whiteSpace = 'nowrap';
+  testSpan.style.fontSize = size + 'px';
+  testSpan.style.fontFamily = `'${font}', sans-serif`;
+  testSpan.textContent = text + '  •  ';
+  document.body.appendChild(testSpan);
+  
+  const chunkWidth = testSpan.offsetWidth;
+  document.body.removeChild(testSpan);
+  
+  const screenWidth = window.innerWidth || 1920;
+  const chunksNeeded = Math.ceil((screenWidth * 2) / chunkWidth) + 2;
+  
+  for (let i = 0; i < chunksNeeded; i++) {
+    const chunk = document.createElement('span');
+    chunk.className = 'ticker-chunk';
+    chunk.textContent = text + '  •  ';
+    chunk.style.color = color;
+    chunk.style.fontSize = size + 'px';
+    chunk.style.fontFamily = `'${font}', sans-serif`;
+    track.appendChild(chunk);
+  }
+  
+  track.style.setProperty('--duration', speed + 's');
+  track.classList.add('animating');
+  
+  document.getElementById('tickerText').value = text;
+  document.getElementById('tickerColor').value = color;
+  document.getElementById('tickerColorHex').value = color;
+  document.getElementById('tickerFont').value = font;
+  document.getElementById('tickerSize').value = size;
+  document.getElementById('tickerSizeDisplay').innerText = size;
+  document.getElementById('tickerSpeed').value = speed;
+  document.getElementById('tickerSpeedDisplay').innerText = speed;
+}
+
+// ---- Gestion du QR Code ----
+function toggleQRCode() {
+  qrActive = !qrActive;
+  const overlay = document.getElementById('qrOverlay');
+  const btn = document.getElementById('qrToggleBtn');
+  
+  if (qrActive) {
+    overlay.classList.remove('hidden');
+    btn.innerText = 'Désactiver';
+    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white border border-green-500/40';
+    updateQRSize();
+  } else {
+    overlay.classList.add('hidden');
+    btn.innerText = 'Activer';
+    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white border border-red-500/40';
+  }
+  // Sauvegarder l'état
+  localStorage.setItem('djJUL_qrActive', JSON.stringify(qrActive));
+  showToast('info', qrActive ? 'QR Code activé' : 'QR Code désactivé');
+}
+
+function updateQRSize() {
+  const size = document.getElementById('qrSize').value;
+  const overlay = document.getElementById('qrOverlay');
+  const img = document.getElementById('qrImage');
+  
+  if (overlay && !overlay.classList.contains('hidden')) {
+    overlay.style.width = size + 'px';
+    overlay.style.height = size + 'px';
+    img.style.width = size + 'px';
+    img.style.height = size + 'px';
+  }
+  document.getElementById('qrSizeDisplay').innerText = size + 'px';
+  // Sauvegarder la taille
+  localStorage.setItem('djJUL_qrSize', size);
+}
+
+function loadQRState() {
+  const savedActive = localStorage.getItem('djJUL_qrActive');
+  const savedSize = localStorage.getItem('djJUL_qrSize');
+  
+  if (savedActive !== null) {
+    qrActive = JSON.parse(savedActive);
+  }
+  if (savedSize !== null) {
+    document.getElementById('qrSize').value = savedSize;
+    document.getElementById('qrSizeDisplay').innerText = savedSize + 'px';
+  }
+  
+  const overlay = document.getElementById('qrOverlay');
+  const btn = document.getElementById('qrToggleBtn');
+  
+  if (qrActive) {
+    overlay.classList.remove('hidden');
+    btn.innerText = 'Désactiver';
+    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white border border-green-500/40';
+    updateQRSize();
+  } else {
+    overlay.classList.add('hidden');
+    btn.innerText = 'Activer';
+    btn.className = 'px-3 py-1.5 text-[10px] font-bold rounded-lg transition-colors bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white border border-red-500/40';
+  }
+}
+
+// ---- setupControls ----
+function setupControls() {
+    const sliderIds = [
+        'synth-wave', 'synth-detune', 'synth-sub', 'synth-noise',
+        'synth-filter', 'synth-resonance', 'envMod',
+        'wahIntensity', 'wahTime',
+        'synth-attack', 'synth-release', 'glideTime',
+        'synth-lfo-rate', 'synth-lfo-depth',
+        'delayMix', 'reverbMix', 'chorusIntensity', 'phaserIntensity', 'flangerIntensity',
+        'masterVolume', 'bitcrushIntensity', 'pitchBend', 'pitchSensitivity'
+    ];
+
+    sliderIds.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const eventType = el.tagName === 'SELECT' ? 'change' : 'input';
+        el.removeEventListener(eventType, handleSliderChange);
+        el.addEventListener(eventType, handleSliderChange);
+    });
+
+    function handleSliderChange(e) {
+        const el = e.target;
+        const id = el.id;
+        const valId = id === 'synth-detune' ? 'val-detune' :
+                      id === 'envMod' ? 'val-envmod' :
+                      id === 'wahIntensity' ? 'val-wah' :
+                      id === 'wahTime' ? 'val-wah-time' :
+                      id === 'glideTime' ? 'val-glide' :
+                      id === 'synth-sub' ? 'val-sub' :
+                      id === 'synth-noise' ? 'val-noise' :
+                      id === 'synth-filter' ? 'val-filter' :
+                      id === 'synth-resonance' ? 'val-resonance' :
+                      id === 'synth-attack' ? 'val-attack' :
+                      id === 'synth-release' ? 'val-release' :
+                      id === 'synth-lfo-rate' ? 'val-lfo-rate' :
+                      id === 'synth-lfo-depth' ? 'val-lfo-depth' :
+                      id === 'delayMix' ? 'delayMixVal' :
+                      id === 'reverbMix' ? 'reverbMixVal' :
+                      id === 'chorusIntensity' ? 'chorusIntensityVal' :
+                      id === 'phaserIntensity' ? 'phaserIntensityVal' :
+                      id === 'flangerIntensity' ? 'flangerIntensityVal' :
+                      id === 'masterVolume' ? 'masterVolumeVal' :
+                      id === 'bitcrushIntensity' ? 'val-bitcrush' :
+                      id === 'pitchBend' ? 'pitchBendVal' :
+                      id === 'pitchSensitivity' ? 'pitchSensitivityVal' : null;
+        if (valId) {
+            const valSpan = document.getElementById(valId);
+            if (valSpan) valSpan.textContent = el.value;
+        }
+
+        const params = getSynthParams();
+        const now = synthContext ? synthContext.currentTime : 0;
+        const ramp = 0.02;
+
+        if (id === 'masterVolume' && masterGain) {
+            masterGain.gain.linearRampToValueAtTime(parseFloat(el.value), now + ramp);
+        }
+
+        if (id === 'delayMix' || id === 'reverbMix' || id === 'chorusIntensity' || id === 'phaserIntensity' || id === 'flangerIntensity') {
+            if (synthContext) {
+                const mix = parseFloat(el.value);
+                if (id === 'delayMix' && delayWetGain && delayDryGain) {
+                    delayWetGain.gain.linearRampToValueAtTime(mix, now + ramp);
+                    delayDryGain.gain.linearRampToValueAtTime(1 - mix, now + ramp);
+                } else if (id === 'reverbMix' && reverbWetGain && reverbDryGain) {
+                    reverbWetGain.gain.linearRampToValueAtTime(mix, now + ramp);
+                    reverbDryGain.gain.linearRampToValueAtTime(1 - mix, now + ramp);
+                } else if (id === 'chorusIntensity' && chorusWetGain && chorusDryGain) {
+                    const intensity = mix;
+                    chorusWetGain.gain.linearRampToValueAtTime(intensity * 0.5, now + ramp);
+                    chorusDryGain.gain.linearRampToValueAtTime(1 - intensity * 0.5, now + ramp);
+                } else if (id === 'phaserIntensity' && phaserWetGain && phaserDryGain) {
+                    const intensity = mix;
+                    phaserWetGain.gain.linearRampToValueAtTime(intensity * 0.5, now + ramp);
+                    phaserDryGain.gain.linearRampToValueAtTime(1 - intensity * 0.5, now + ramp);
+                } else if (id === 'flangerIntensity' && flangerWetGain && flangerDryGain) {
+                    const intensity = mix;
+                    flangerWetGain.gain.linearRampToValueAtTime(intensity * 0.5, now + ramp);
+                    flangerDryGain.gain.linearRampToValueAtTime(1 - intensity * 0.5, now + ramp);
+                }
+            }
+        }
+
+        if (id === 'bitcrushIntensity') {
+            if (synthContext && effectStates.bitcrush) {
+                updateBitcrusherIntensity(parseFloat(el.value));
+            }
+        }
+
+        if (id === 'synth-lfo-rate' || id === 'synth-lfo-depth') {
+            if (synthContext && activeNotesMap.size > 0) {
+                activeNotesMap.forEach((data) => {
+                    ensureLFOForNote(data, params);
+                });
+            }
+        }
+
+        if (id === 'pitchBend') {
+            if (synthContext && activeNotesMap.size > 0) {
+                const semitones = params.pitchBendSemitones;
+                activeNotesMap.forEach((data) => {
+                    applyPitchBendToNote(data, semitones);
+                });
+            }
+        }
+
+        if (synthContext && activeNotesMap.size > 0) {
+            activeNotesMap.forEach(data => {
+                if (id === 'synth-wave') data.osc.type = params.wave;
+                if (id === 'synth-detune') {
+                    data.osc.detune.linearRampToValueAtTime(params.detune, now + ramp);
+                    const detuneRatio = Math.pow(2, params.detune / 1200);
+                    const pitchFactor = Math.pow(2, (data.pitchBendSemitones || 0) / 12);
+                    const newFreq = data.baseFreq * detuneRatio * pitchFactor;
+                    data.osc.frequency.linearRampToValueAtTime(newFreq, now + ramp);
+                }
+                if (id === 'synth-filter') {
+                    data.filter.frequency.linearRampToValueAtTime(params.filterFreq, now + ramp);
+                    if (data.filter._baseFreq === undefined) data.filter._baseFreq = params.filterFreq;
+                }
+                if (id === 'synth-resonance') {
+                    data.filter.Q.linearRampToValueAtTime(params.resonance, now + ramp);
+                }
+                if (id === 'envMod') {
+                    data.envMod = params.envMod;
+                }
+                if (id === 'synth-sub' && data.subGain) {
+                    data.subGain.gain.linearRampToValueAtTime(params.subMix * 0.5, now + ramp);
+                }
+                if (id === 'synth-noise' && data.noiseGain) {
+                    data.noiseGain.gain.linearRampToValueAtTime(params.noiseMix * 0.3, now + ramp);
+                }
+                if (id === 'glideTime') data.glideTime = params.glideTime;
+                if (id === 'synth-release') data.release = params.release;
+                if (id === 'wahIntensity' || id === 'wahTime') {
+                    data.wahIntensity = params.wahIntensity;
+                    data.wahTime = params.wahTime;
+                }
+            });
+        }
+    }
+
+    sliderIds.forEach(id => {
+        const el = document.getElementById(id);
+        const valId = id === 'synth-detune' ? 'val-detune' :
+                      id === 'envMod' ? 'val-envmod' :
+                      id === 'wahIntensity' ? 'val-wah' :
+                      id === 'wahTime' ? 'val-wah-time' :
+                      id === 'glideTime' ? 'val-glide' :
+                      id === 'synth-sub' ? 'val-sub' :
+                      id === 'synth-noise' ? 'val-noise' :
+                      id === 'synth-filter' ? 'val-filter' :
+                      id === 'synth-resonance' ? 'val-resonance' :
+                      id === 'synth-attack' ? 'val-attack' :
+                      id === 'synth-release' ? 'val-release' :
+                      id === 'synth-lfo-rate' ? 'val-lfo-rate' :
+                      id === 'synth-lfo-depth' ? 'val-lfo-depth' :
+                      id === 'delayMix' ? 'delayMixVal' :
+                      id === 'reverbMix' ? 'reverbMixVal' :
+                      id === 'chorusIntensity' ? 'chorusIntensityVal' :
+                      id === 'phaserIntensity' ? 'phaserIntensityVal' :
+                      id === 'flangerIntensity' ? 'flangerIntensityVal' :
+                      id === 'masterVolume' ? 'masterVolumeVal' :
+                      id === 'bitcrushIntensity' ? 'val-bitcrush' :
+                      id === 'pitchBend' ? 'pitchBendVal' :
+                      id === 'pitchSensitivity' ? 'pitchSensitivityVal' : null;
+        if (valId) {
+            const valSpan = document.getElementById(valId);
+            if (valSpan && el) valSpan.textContent = el.value;
+        }
+    });
+
+    if (!window._wheelListenerAdded) {
+        window._wheelListenerAdded = true;
+        document.addEventListener('wheel', function(e) {
+            const pianoView = document.getElementById('view-piano');
+            if (!pianoView || pianoView.classList.contains('hidden')) return;
+            if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
+            if (e.target.closest('input') || e.target.closest('textarea') || e.target.closest('select')) return;
+
+            const sensSlider = document.getElementById('pitchSensitivity');
+            const sensitivity = sensSlider ? parseFloat(sensSlider.value) : 2.0;
+
+            let delta = e.deltaY > 0 ? -1 : 1;
+            delta *= sensitivity;
+
+            const pitchSlider = document.getElementById('pitchBend');
+            if (!pitchSlider) return;
+
+            let newVal = parseFloat(pitchSlider.value) + delta;
+            newVal = Math.min(100, Math.max(-100, newVal));
+            pitchSlider.value = newVal;
+            pitchSlider.dispatchEvent(new Event('input', { bubbles: true }));
+            const display = document.getElementById('pitchBendVal');
+            if (display) display.textContent = newVal;
+            e.preventDefault();
+        }, { passive: false });
+    }
+}
+
+// ---- Effet toggles avec raccourcis clavier ----
+function toggleEffect(name) {
+  effectStates[name] = !effectStates[name];
+  const btn = document.getElementById(name + 'Toggle');
+  if (btn) {
+    btn.classList.toggle('active');
+    btn.textContent = effectStates[name] ? 'ON' : 'OFF';
+  }
+  if (synthContext) {
+    rebuildEffectChain();
+  }
+}
+
+function toggleWah() {
+  effectStates.wah = !effectStates.wah;
+  const btn = document.getElementById('wahToggle');
+  if (btn) {
+    btn.classList.toggle('active');
+    btn.textContent = effectStates.wah ? 'ON' : 'OFF';
+  }
+  if (synthContext && activeNotesMap.size > 0) {
+    const notes = Array.from(activeNotesMap.keys());
+    stopAllSustainedNotes();
+    if (holdActive && heldNotes.size > 0) {
+      playHeldChord();
+    } else {
+      notes.forEach(n => playNoteSustained(n));
+    }
+  }
+}
+
+function toggleGlide() {
+  effectStates.glide = !effectStates.glide;
+  const btn = document.getElementById('glideToggle');
+  if (btn) {
+    btn.classList.toggle('active');
+    btn.textContent = effectStates.glide ? 'ON' : 'OFF';
+  }
+  if (synthContext && activeNotesMap.size > 0) {
+    const params = getSynthParams();
+    activeNotesMap.forEach(data => {
+      data.glideActive = params.glideActive;
+      data.glideTime = params.glideTime;
+    });
+  }
+}
+
+function toggleBitcrush() {
+  effectStates.bitcrush = !effectStates.bitcrush;
+  const btn = document.getElementById('bitcrushToggle');
+  if (btn) {
+    btn.classList.toggle('active');
+    btn.textContent = effectStates.bitcrush ? 'ON' : 'OFF';
+  }
+  if (synthContext) rebuildEffectChain();
+}
+
+// Raccourcis clavier pour les effets (désactivés si modal renommage ouvert)
+document.addEventListener('keydown', (e) => {
+  const pianoView = document.getElementById('view-piano');
+  if (!pianoView || pianoView.classList.contains('hidden')) return;
+  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
+  const key = e.key.toLowerCase();
+  if (key in effectKeyMap) {
+    e.preventDefault();
+    const effectName = effectKeyMap[key];
+    if (effectName === 'bitcrush') {
+      toggleBitcrush();
+    } else {
+      toggleEffect(effectName);
+    }
+  }
+});
+
+// ---- Exposés globaux ----
+window.setOctave = setOctave;
+window.toggleArpeggiator = toggleArpeggiator;
+window.toggleHold = toggleHold;
+window.toggleEffect = toggleEffect;
+window.toggleWah = toggleWah;
+window.toggleGlide = toggleGlide;
+window.toggleBitcrush = toggleBitcrush;
+window.enterSaveMode = enterSaveMode;
+window.savePresetToSlot = savePresetToSlot;
+window.loadPreset = loadPreset;
+window.openRenamePresetModal = openRenamePresetModal;
+window.closeRenamePresetModal = closeRenamePresetModal;
+window.confirmRenamePreset = confirmRenamePreset;
+window.deletePreset = deletePreset;
+window.showToast = showToast;
+window.openFullscreenReactions = openFullscreenReactions;
+window.applyBackgroundImage = applyBackgroundImage;
+window.clearBackgroundImage = clearBackgroundImage;
+window.updateTickerChunks = updateTickerChunks;
+window.toggleQRCode = toggleQRCode;
+window.updateQRSize = updateQRSize;
+
+// ---- Clavier physique (piano) ----
+document.addEventListener('keydown', e => {
+  const pianoView = document.getElementById('view-piano');
+  if (pianoView.classList.contains('hidden')) return;
+  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
+  const k = e.key.toLowerCase();
+  if (k in keyMap) {
+    e.preventDefault();
+    const idx = keyMap[k];
+    if (!activeKeys.has(idx)) playNote(idx);
+  }
+});
+document.addEventListener('keyup', e => {
+  const pianoView = document.getElementById('view-piano');
+  if (pianoView.classList.contains('hidden')) return;
+  if (document.getElementById('renamePresetModal').classList.contains('hidden') === false) return;
+  const k = e.key.toLowerCase();
+  if (k in keyMap) {
+    e.preventDefault();
+    const idx = keyMap[k];
+    releaseNote(idx);
+  }
+});
+
+// ---- Fonction pour ouvrir le mur de réactions en plein écran (nouvel onglet) ----
+function openFullscreenReactions() {
+  if (fullscreenWindow && !fullscreenWindow.closed) {
+    fullscreenWindow.focus();
+    return;
+  }
+
+  const bgUrl = backgroundImageUrl || localStorage.getItem('djJUL_backgroundImage') || '';
+  const cameraDeviceId = document.getElementById('cameraSelect').value || '';
+  const tickerText = document.getElementById('tickerText').value || '🎵 DJ JUL - Live en direct !';
+  const tickerColor = document.getElementById('tickerColor').value || '#9333ea';
+  const tickerFont = document.getElementById('tickerFont').value || 'Inter';
+  const tickerSize = document.getElementById('tickerSize').value || 32;
+  const tickerSpeed = document.getElementById('tickerSpeed').value || 15;
+  const qrEnabled = qrActive;
+
+  const doc = `
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DJ JUL - Réactions en direct</title>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"><\/script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"><\/script>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { background: #08080a; overflow: hidden; height: 100vh; width: 100vw; }
+    #reactionStage { position: relative; width: 100vw; height: 100vh; background: #08080a; overflow: hidden; }
+    #backgroundImageOverlay { position: absolute; inset: 0; z-index: 1; background-size: cover; background-position: center; opacity: 1; display: ${bgUrl ? 'block' : 'none'}; background-image: url('${bgUrl}'); }
+    #cameraVideo { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 10; opacity: 1; pointer-events: none; display: none; }
+    #cameraOverlay { position: absolute; inset: 0; z-index: 11; background: rgba(0,0,0,0.15); pointer-events: none; display: none; }
+    #tickerContainer { overflow: hidden; width: 100%; position: relative; z-index: 20; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; display: ${tickerActive ? 'block' : 'none'}; }
+    .ticker-track { display: flex; white-space: nowrap; will-change: transform; animation: none; }
+    .ticker-track.animating { animation: tickerScrollChunks var(--duration, 15s) linear infinite; }
+    .ticker-chunk { display: inline-block; white-space: nowrap; padding-right: 30px; flex-shrink: 0; will-change: transform; }
+    @keyframes tickerScrollChunks { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+    #emojiLayer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 30; }
+    .live-floating-emoji { position: absolute; bottom: -30px; pointer-events: none; animation: cloudFloatAnimation 3.2s cubic-bezier(0.1, 0.8, 0.3, 1) forwards; font-size: 3.2rem; filter: drop-shadow(0 0 12px rgba(147,51,234,0.6)); user-select: none; z-index: 30; }
+    @keyframes cloudFloatAnimation { 0% { transform: translate(var(--start-x), 0) scale(0.5) rotate(var(--start-rot)); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(calc(var(--start-x) + var(--drift)), -105vh) scale(1.1) rotate(var(--rot)); opacity: 0; } }
+    #statusMsg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 5; color: #666; text-align: center; font-size: 1.2rem; pointer-events: none; }
+    #statusMsg i { font-size: 3rem; display: block; margin-bottom: 10px; color: #444; }
+    .qr-code-overlay {
+        position: absolute;
+        bottom: 20px;
+        right: 20px;
+        z-index: 25;
+        opacity: 0.85;
+        border-radius: 12px;
+        background: rgba(0,0,0,0.6);
+        padding: 8px;
+        backdrop-filter: blur(4px);
+        border: 1px solid rgba(255,255,255,0.1);
+        transition: opacity 0.3s ease;
+        pointer-events: none;
+        display: ${qrEnabled ? 'block' : 'none'};
+    }
+    .qr-code-overlay img {
+        display: block;
+        width: ${qrEnabled ? document.getElementById('qrSize').value + 'px' : '120px'};
+        height: ${qrEnabled ? document.getElementById('qrSize').value + 'px' : '120px'};
+        border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div id="reactionStage">
+    <div id="backgroundImageOverlay"></div>
+    <video id="cameraVideo" autoplay playsinline muted></video>
+    <div id="cameraOverlay"></div>
+    <div id="statusMsg"><i class="fas fa-camera"></i><span id="statusText">Activation de la caméra...</span></div>
+    <div id="tickerContainer"><div class="ticker-track" id="tickerTrack"></div></div>
+    <div class="qr-code-overlay" id="qrOverlay"><img id="qrImage" src="qrcode.png" alt="QR Code"></div>
+    <div id="emojiLayer"></div>
+  </div>
+  <script>
+    const bgUrl = '${bgUrl}';
+    const tickerActive = ${tickerActive};
+    const cameraDeviceId = '${cameraDeviceId}';
+    const appId = window.opener.appId || 'default-dj-app';
+    const tickerText = '${tickerText.replace(/'/g, "\\'")}';
+    const tickerColor = '${tickerColor}';
+    const tickerFont = '${tickerFont}';
+    const tickerSize = ${tickerSize};
+    const tickerSpeed = ${tickerSpeed};
+    const qrEnabled = ${qrEnabled};
+
+    if (bgUrl) {
+      document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + bgUrl + ')';
+      document.getElementById('backgroundImageOverlay').style.display = 'block';
+    }
+
+    // Ticker
+    if (tickerActive) {
+      const container = document.getElementById('tickerContainer');
+      container.style.display = 'block';
+      const track = document.getElementById('tickerTrack');
+      
+      const testSpan = document.createElement('span');
+      testSpan.style.visibility = 'hidden';
+      testSpan.style.position = 'absolute';
+      testSpan.style.whiteSpace = 'nowrap';
+      testSpan.style.fontSize = tickerSize + 'px';
+      testSpan.style.fontFamily = "'" + tickerFont + "', sans-serif";
+      testSpan.textContent = tickerText + '  •  ';
+      document.body.appendChild(testSpan);
+      
+      const chunkWidth = testSpan.offsetWidth;
+      document.body.removeChild(testSpan);
+      
+      const screenWidth = window.innerWidth || 1920;
+      const chunksNeeded = Math.ceil((screenWidth * 2) / chunkWidth) + 2;
+      
+      for (let i = 0; i < chunksNeeded; i++) {
+        const chunk = document.createElement('span');
+        chunk.className = 'ticker-chunk';
+        chunk.textContent = tickerText + '  •  ';
+        chunk.style.color = tickerColor;
+        chunk.style.fontSize = tickerSize + 'px';
+        chunk.style.fontFamily = "'" + tickerFont + "', sans-serif";
+        track.appendChild(chunk);
+      }
+      
+      track.style.setProperty('--duration', tickerSpeed + 's');
+      track.classList.add('animating');
+    }
+
+    // QR Code
+    if (!qrEnabled) {
+      document.getElementById('qrOverlay').style.display = 'none';
+    }
+
+    // Caméra
+    const statusText = document.getElementById('statusText');
+    const video = document.getElementById('cameraVideo');
+    const overlay = document.getElementById('cameraOverlay');
+    const statusMsg = document.getElementById('statusMsg');
+
+    if (cameraDeviceId) {
+      navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cameraDeviceId } } })
+        .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlay.style.display = 'block'; statusMsg.style.display = 'none'; })
+        .catch(err => { statusText.textContent = '⚠️ Caméra indisponible'; navigator.mediaDevices.getUserMedia({ video: true })
+          .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlay.style.display = 'block'; statusMsg.style.display = 'none'; })
+          .catch(err2 => { statusText.textContent = '📷 Caméra désactivée'; }); });
+    } else {
+      navigator.mediaDevices.getUserMedia({ video: true })
+        .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlay.style.display = 'block'; statusMsg.style.display = 'none'; })
+        .catch(err => { statusText.textContent = '📷 Caméra désactivée'; });
+    }
+
+    // Firebase
+    const firebaseConfig = { apiKey: "AIzaSyDsFJ1BBwnXSzSqoO2tyxVq5OwO-YmqmqU", authDomain: "djjul-71d38.firebaseapp.com", projectId: "djjul-71d38", storageBucket: "djjul-71d38.firebasestorage.app", messagingSenderId: "528869830504", appId: "1:528869830504:web:e5bc8e25655901629830dd", databaseURL: "https://djjul-71d38-default-rtdb.firebaseio.com" };
+    firebase.initializeApp(firebaseConfig);
+    const rtdb = firebase.database();
+
+    function spawnReactionEmoji(emoji, xPercent) {
+      const layer = document.getElementById('emojiLayer');
+      if (!layer) return;
+      const el = document.createElement('div');
+      el.className = 'live-floating-emoji';
+      el.innerText = emoji;
+      el.style.left = xPercent + '%';
+      el.style.setProperty('--start-x', (Math.random()*30-15)+'px');
+      el.style.setProperty('--drift', (Math.random()*160-80)+'px');
+      el.style.setProperty('--start-rot', (Math.random()*30-15)+'deg');
+      el.style.setProperty('--rot', (Math.random()*90-45)+'deg');
+      el.style.bottom = '-' + (30 + Math.floor(Math.random()*60)) + 'px';
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 3200);
+    }
+
+    const ref = rtdb.ref(appId + '/reactions');
+    ref.on('child_added', snap => {
+      const data = snap.val();
+      if (data && data.t) {
+        const count = data.burst || 5;
+        for (let i = 0; i < count; i++) {
+          setTimeout(() => {
+            const x = data.x !== undefined ? (data.x + Math.random()*20 - 10) : (Math.floor(Math.random()*75)+10);
+            spawnReactionEmoji(data.t, Math.max(5, Math.min(95, x)));
+          }, i * 60);
+        }
+      }
+    });
+  <\/script>
+</body>
+</html>
+  `;
+
+  fullscreenWindow = window.open('', '_blank', 'width=' + screen.width + ',height=' + screen.height + ',menubar=no,toolbar=no,location=no,status=no');
+  if (!fullscreenWindow) {
+    showToast('error', 'Impossible d\'ouvrir la fenêtre. Autorisez les pop-ups.');
+    return;
+  }
+  fullscreenWindow.document.write(doc);
+  fullscreenWindow.document.close();
+  fullscreenWindow.focus();
+  showToast('success', 'Fenêtre de réactions ouverte.');
+}
+
+// ---- Initialisation ----
+setupControls();
+loadPresetsFromStorage();
+loadBackgroundImageFromStorage();
+setupAutoSaveBackgroundImage();
+loadQRState();
+
+// ---- Ticker ----
+function applyTickerToUI(settings) {
+  const container = document.getElementById('tickerContainer');
+  const active = settings.active || false;
+  
+  if (!active) {
+    if (container) container.style.display = 'none';
+    document.getElementById('tickerToggleBtn').innerText = 'Activer';
+    document.getElementById('tickerToggleBtn').className = 'px-2 py-1 text-[10px] font-bold rounded-lg transition-colors bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white border border-green-500/40';
+    tickerActive = false;
+    const track = document.getElementById('tickerTrack');
+    if (track) track.classList.remove('animating');
+    return;
+  }
+  
+  if (container) container.style.display = 'flex';
+  document.getElementById('tickerToggleBtn').innerText = 'Désactiver';
+  document.getElementById('tickerToggleBtn').className = 'px-2 py-1 text-[10px] font-bold rounded-lg transition-colors bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white border border-red-500/40';
+  tickerActive = true;
+  
+  if (settings.text) document.getElementById('tickerText').value = settings.text;
+  if (settings.color) document.getElementById('tickerColor').value = settings.color;
+  if (settings.color) document.getElementById('tickerColorHex').value = settings.color;
+  if (settings.font) document.getElementById('tickerFont').value = settings.font;
+  if (settings.size) document.getElementById('tickerSize').value = settings.size;
+  if (settings.speed) document.getElementById('tickerSpeed').value = settings.speed;
+  
+  document.getElementById('tickerSizeDisplay').innerText = settings.size || 32;
+  document.getElementById('tickerSpeedDisplay').innerText = settings.speed || 15;
+  
+  updateTickerChunks();
+}
+
+async function saveTickerSettings(settings) {
+  try {
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('ticker').set(settings, { merge: true });
+  } catch(err) { console.error(err); }
+}
+
+async function loadTickerSettings() {
+  try {
+    const snap = await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('ticker').get();
+    if (snap.exists) { 
+      tickerSettings = snap.data();
+      applyTickerToUI(snap.data()); 
+    } else {
+      const defaults = { active: false, text: '🎵 DJ JUL - Live en direct !', color: '#9333ea', font: 'Inter', size: 32, speed: 15 };
+      tickerSettings = defaults;
+      applyTickerToUI(defaults);
+      await saveTickerSettings(defaults);
+    }
+  } catch(err) { console.error(err); }
+}
+
+window.applyTickerSettings = async function() {
+  const settings = {
+    active: tickerActive,
+    text: document.getElementById('tickerText').value.trim() || '🎵 DJ JUL - Live en direct !',
+    color: document.getElementById('tickerColor').value,
+    font: document.getElementById('tickerFont').value,
+    size: parseInt(document.getElementById('tickerSize').value) || 32,
+    speed: parseInt(document.getElementById('tickerSpeed').value) || 15
+  };
+  tickerSettings = settings;
+  applyTickerToUI(settings);
+  await saveTickerSettings(settings);
+  showToast('success', 'Ticker appliqué');
+};
+
+window.toggleTicker = async function() {
+  const newActive = !tickerActive;
+  tickerActive = newActive;
+  const settings = { ...tickerSettings, active: newActive };
+  tickerSettings = settings;
+  applyTickerToUI(settings);
+  await saveTickerSettings(settings);
+  showToast('info', newActive ? 'Bandeau activé.' : 'Bandeau désactivé.');
+};
+
+// ================================================================
+// FONCTIONS DE L'INTERFACE
+// ================================================================
+
+// ---- Alert ----
+function showAlert(type, title, message) {
+  const box = document.getElementById('alertBox');
+  const msg = document.getElementById('alertMsg');
+  box.className = `p-3 rounded-xl border text-xs flex items-center justify-between ${type === 'error' ? 'bg-brand-red/10 border-brand-red/30 text-brand-red' : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'}`;
+  msg.innerHTML = `<strong>${title}:</strong> ${message}`;
+  box.classList.remove('hidden');
+  setTimeout(() => box.classList.add('hidden'), 5000);
+}
+window.hideAlert = function() { document.getElementById('alertBox').classList.add('hidden'); };
+
+// ---- Switch Tab ----
+window.switchTab = function(tab) {
+  document.querySelectorAll('[id^="view-"]').forEach(el => el.classList.add('hidden'));
+  const inactive = ['text-gray-400', 'hover:bg-white/5', 'hover:text-white'];
+  const active = ['bg-brand-purple/10', 'text-brand-purple'];
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.classList.remove(...active);
+    btn.classList.add(...inactive);
+  });
+  const tabMap = {
+    reservations: 'tab-reservations',
+    'create-event': 'tab-create-event',
+    events: 'tab-events',
+    reactions: 'tab-reactions',
+    soundboard: 'tab-soundboard',
+    piano: 'tab-piano',
+    messages: 'tab-messages'
+  };
+  const target = document.getElementById(tabMap[tab]);
+  if (target) {
+    target.classList.remove(...inactive);
+    target.classList.add(...active);
+  }
+  const viewMap = {
+    reservations: 'view-reservations',
+    'create-event': 'view-create-event',
+    events: 'view-events',
+    reactions: 'view-reactions',
+    soundboard: 'view-soundboard',
+    piano: 'view-piano',
+    messages: 'view-messages'
+  };
+  const view = document.getElementById(viewMap[tab]);
+  if (view) view.classList.remove('hidden');
+  const titles = {
+    reservations: 'Gestion des Réservations',
+    'create-event': 'Créer un Événement',
+    events: 'Gérer les Événements',
+    reactions: 'Mur de Réactions Live',
+    soundboard: 'Soundboard',
+    piano: 'Piano / Synthé',
+    messages: 'Messages reçus'
+  };
+  document.getElementById('pageTitle').innerText = titles[tab] || 'Admin';
+  if (tab === 'soundboard') renderSoundboard();
+  if (tab === 'piano') {
+    if (!document.getElementById('pianoKeys').children.length) buildPiano();
+    setOctave(3);
+    if (!synthContext) {
+      synthContext = new (window.AudioContext || window.webkitAudioContext)();
+      initEffectsBus();
+    }
+  }
+  if (tab === 'reactions') {
+    loadCameraDevices();
+    loadQRState();
+    // Mettre à jour la taille du QR
+    document.getElementById('qrSize').addEventListener('input', updateQRSize);
+  }
+};
+
+// ---- Gestion réservations ----
+window.filterReservations = function(status) {
+  currentFilter = status;
+  ['pending','approved','rejected','all'].forEach(s => {
+    const btn = document.getElementById(`filter-${s}`);
+    if (s === status) btn.className = 'px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-all bg-brand-purple text-white';
+    else btn.className = 'px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider rounded-lg transition-all text-gray-400 hover:text-white';
+  });
+  renderReservations();
+};
+
+function renderReservations() {
+  const container = document.getElementById('reservationsList');
+  container.innerHTML = '';
+  const filtered = reservationsData.filter(r => currentFilter === 'all' || r.status === currentFilter);
+  if (!filtered.length) { container.innerHTML = `<div class="text-xs text-gray-500 py-4 text-center bg-brand-dark rounded-2xl border border-white/5">Aucune réservation.</div>`; return; }
+  filtered.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0));
+  filtered.forEach(res => {
+    const badge = res.status === 'approved' ? 'Validée' : res.status === 'rejected' ? 'Refusée' : 'En attente';
+    const color = res.status === 'approved' ? 'green' : res.status === 'rejected' ? 'brand-red' : 'amber';
+    const namesHtml = (res.names||[]).map((n,i) => `<span class="inline-block bg-white/5 px-1.5 py-0.5 rounded text-[10px] text-gray-300 mr-1 mb-0.5">${i+1}. ${n}</span>`).join('');
+    const card = document.createElement('div');
+    card.className = 'bg-brand-dark border border-white/5 rounded-2xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hover:border-white/10 transition-colors';
+    card.innerHTML = `
+      <div class="space-y-1 flex-1">
+        <div class="flex items-center gap-2">
+          <span class="text-[10px] font-mono text-brand-purple">${res.eventDate}</span>
+          <h4 class="text-sm font-bold text-white">${res.eventName}</h4>
+          <span class="px-2 py-0.5 bg-${color}-500/10 text-${color === 'brand-red' ? 'brand-red' : color}-400 border border-${color}-500/30 rounded-full text-[9px] font-bold uppercase">${badge}</span>
+        </div>
+        <div class="text-[10px] text-gray-400 space-y-0.5">
+          <p><strong class="text-white">Email :</strong> ${res.buyerEmail}</p>
+          <p><strong class="text-white">Zone :</strong> <span class="uppercase font-mono text-brand-purple">${res.zone}</span> (${res.quantity} billet${res.quantity>1?'s':''})</p>
+          <div><strong class="text-white">Participants :</strong> <div class="mt-0.5">${namesHtml}</div></div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 w-full md:w-auto justify-end">
+        ${res.status !== 'approved' ? `<button onclick="updateReservationStatus('${res.id}','approved')" class="px-3 py-1.5 bg-green-500/20 hover:bg-green-500 text-green-400 hover:text-white border border-green-500/40 text-[10px] font-bold rounded-xl transition-all">Valider</button>` : ''}
+        ${res.status !== 'rejected' ? `<button onclick="updateReservationStatus('${res.id}','rejected')" class="px-3 py-1.5 bg-brand-red/20 hover:bg-brand-red text-brand-red hover:text-white border border-brand-red/40 text-[10px] font-bold rounded-xl transition-all">Refuser</button>` : ''}
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+window.updateReservationStatus = async function(id, status) {
+  const res = reservationsData.find(r => r.id === id);
+  if (!res) return;
+  try {
+    if (status === 'approved' && res.status === 'pending') {
+      const evt = eventsData.find(e => e.id === res.eventId);
+      if (evt) {
+        const zone = res.zone;
+        const avail = evt.seats?.[zone]?.available ?? 0;
+        if (avail < res.quantity) { showAlert('error','Erreur','Plus assez de places.'); return; }
+        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').doc(evt.id).update({
+          [`seats.${zone}.available`]: Math.max(0, avail - res.quantity)
+        });
+      }
+    }
+    if (status === 'rejected' && res.status === 'approved') {
+      const evt = eventsData.find(e => e.id === res.eventId);
+      if (evt) {
+        const zone = res.zone;
+        const avail = evt.seats?.[zone]?.available ?? 0;
+        const total = evt.seats?.[zone]?.total ?? avail;
+        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').doc(evt.id).update({
+          [`seats.${zone}.available`]: Math.min(total, avail + res.quantity)
+        });
+      }
+    }
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('reservations').doc(id).update({ status });
+    showToast('success', 'Réservation mise à jour.');
+  } catch(err) { console.error(err); showAlert('error','Erreur','Échec mise à jour.'); }
+};
+
+// ---- Gestion événements ----
+window.handleCreateEvent = async function(e) {
+  e.preventDefault();
+  if (!auth.currentUser) return;
+  const name = document.getElementById('newEventName').value.trim();
+  const date = document.getElementById('newEventDate').value;
+  const location = document.getElementById('newEventLocation').value.trim();
+  const description = document.getElementById('newEventDesc').value.trim();
+  const vipCap = parseInt(document.getElementById('vipCapacity').value) || 0;
+  const vipPr = parseFloat(document.getElementById('vipPrice').value) || 0.10;
+  const fosseCap = parseInt(document.getElementById('fosseCapacity').value) || 0;
+  const fossePr = parseFloat(document.getElementById('fossePrice').value) || 0;
+  const tribuneCap = parseInt(document.getElementById('tribuneCapacity').value) || 0;
+  const tribunePr = parseFloat(document.getElementById('tribunePrice').value) || 0;
+  try {
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').add({
+      name, date, location, description,
+      seats: { vip: { total: vipCap, available: vipCap }, fosse: { total: fosseCap, available: fosseCap }, tribune: { total: tribuneCap, available: tribuneCap } },
+      prices: { vip: vipPr, fosse: fossePr, tribune: tribunePr },
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    showToast('success', 'Événement créé !');
+    e.target.reset();
+    window.switchTab('events');
+  } catch(err) { console.error(err); showAlert('error','Erreur','Échec création.'); }
+};
+
+function renderEvents() {
+  const container = document.getElementById('eventsList');
+  container.innerHTML = '';
+  if (!eventsData.length) { container.innerHTML = `<div class="text-xs text-gray-500 py-4 text-center bg-brand-dark rounded-2xl border border-white/5">Aucun événement.</div>`; return; }
+  eventsData.sort((a,b) => new Date(a.date) - new Date(b.date)).forEach(evt => {
+    const vip = evt.seats?.vip || { available:0, total:0 };
+    const fosse = evt.seats?.fosse || { available:0, total:0 };
+    const tribune = evt.seats?.tribune || { available:0, total:0 };
+    const vipSold = Math.max(0, vip.total - vip.available);
+    const fosseSold = Math.max(0, fosse.total - fosse.available);
+    const tribuneSold = Math.max(0, tribune.total - tribune.available);
+    const card = document.createElement('div');
+    card.className = 'bg-brand-dark border border-white/5 rounded-2xl p-4 flex flex-col items-start gap-3';
+    card.innerHTML = `
+      <div class="flex items-start justify-between w-full">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2"><span class="text-[10px] font-mono px-2 py-0.5 bg-white/5 text-gray-300 rounded-full">${evt.date}</span><h4 class="text-base font-bold text-white">${evt.name}</h4></div>
+          <p class="text-[10px] text-gray-400"><i class="fas fa-location-dot text-brand-red mr-1"></i> ${evt.location}</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="openEditModal('${evt.id}')" class="px-2 py-1 bg-white/5 hover:bg-white/10 text-white text-[10px] font-semibold rounded-lg transition-colors"><i class="fas fa-pen"></i></button>
+          <button onclick="promptDeleteEvent('${evt.id}')" class="px-2 py-1 bg-brand-red/10 hover:bg-brand-red text-brand-red hover:text-white text-[10px] font-semibold rounded-lg transition-colors"><i class="fas fa-trash"></i></button>
+        </div>
+      </div>
+      <div class="w-full border-t border-white/5 pt-3">
+        <h5 class="text-[9px] font-mono text-brand-purple uppercase tracking-wider mb-2">État des places</h5>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div class="bg-brand-black p-2 rounded-xl border border-white/10"><span class="text-[10px] font-bold text-white mb-1 block"><i class="fas fa-crown text-yellow-500 mr-1"></i> VIP</span><div class="text-[9px] text-gray-400 space-y-0.5 font-mono"><div>Réservées: <span class="text-white">${vipSold}</span></div><div>Dispo: <span class="text-emerald-400">${vip.available}</span></div><div>Total: ${vip.total}</div></div></div>
+          <div class="bg-brand-black p-2 rounded-xl border border-white/10"><span class="text-[10px] font-bold text-white mb-1 block"><i class="fas fa-users text-brand-red mr-1"></i> Fosse</span><div class="text-[9px] text-gray-400 space-y-0.5 font-mono"><div>Réservées: <span class="text-white">${fosseSold}</span></div><div>Dispo: <span class="text-emerald-400">${fosse.available}</span></div><div>Total: ${fosse.total}</div></div></div>
+          <div class="bg-brand-black p-2 rounded-xl border border-white/10"><span class="text-[10px] font-bold text-white mb-1 block"><i class="fas fa-chair text-brand-purple mr-1"></i> Tribune</span><div class="text-[9px] text-gray-400 space-y-0.5 font-mono"><div>Réservées: <span class="text-white">${tribuneSold}</span></div><div>Dispo: <span class="text-emerald-400">${tribune.available}</span></div><div>Total: ${tribune.total}</div></div></div>
+        </div>
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+// ---- Réactions ----
+function listenToRealtimeReactions() {
+  const ref = rtdb.ref(`${appId}/reactions`);
+  ref.on('value', snap => {
+    const data = snap.val();
+    if (data) {
+      const keys = Object.keys(data);
+      if (keys.length) {
+        const last = data[keys[keys.length-1]];
+        if (last && last.t) {
+          const count = last.burst || 5;
+          for (let i=0; i<count; i++) {
+            setTimeout(() => {
+              const x = last.x !== undefined ? (last.x + Math.random()*20 - 10) : (Math.floor(Math.random()*75)+10);
+              spawnReactionEmoji(last.t, Math.max(5, Math.min(95, x)));
+            }, i*60);
+          }
+        }
+      }
+    }
+  });
+  ref.on('child_added', snap => {
+    const data = snap.val();
+    if (data && data.t) {
+      const count = data.burst || 5;
+      for (let i=0; i<count; i++) {
+        setTimeout(() => {
+          const x = data.x !== undefined ? (data.x + Math.random()*20 - 10) : (Math.floor(Math.random()*75)+10);
+          spawnReactionEmoji(data.t, Math.max(5, Math.min(95, x)));
+        }, i*60);
+      }
+    }
+  });
+}
+function spawnReactionEmoji(emoji, xPercent) {
+  const stage = document.getElementById('emojiLayer');
+  const create = () => {
+    const el = document.createElement('div');
+    el.className = 'live-floating-emoji';
+    el.innerText = emoji;
+    el.style.left = `${xPercent}%`;
+    el.style.setProperty('--start-x', (Math.random()*30-15)+'px');
+    el.style.setProperty('--drift', (Math.random()*160-80)+'px');
+    el.style.setProperty('--start-rot', (Math.random()*30-15)+'deg');
+    el.style.setProperty('--rot', (Math.random()*90-45)+'deg');
+    el.style.bottom = `-${30 + Math.floor(Math.random()*60)}px`;
+    setTimeout(() => el.remove(), 3200);
+    return el;
+  };
+  if (stage) stage.appendChild(create());
+}
+function updateReactionStatusUI(active) {
+  const label = document.getElementById('reactionStatusLabel');
+  if (active) { label.innerText = 'EN DIRECT'; label.className = 'text-[10px] font-bold font-mono text-emerald-400 uppercase animate-pulse'; }
+  else { label.innerText = 'HORS LIGNE'; label.className = 'text-[10px] font-bold font-mono text-brand-red uppercase'; }
+}
+window.toggleReactionStatus = async function(active) {
+  if (!auth.currentUser) return;
+  try {
+    const refDoc = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('reactionState');
+    await refDoc.set({ active, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    const rtdbRef = rtdb.ref(`${appId}/reactions`);
+    if (!active) await rtdbRef.remove();
+    updateReactionStatusUI(active);
+    showToast('info', active ? 'Mur de réactions ACTIF' : 'Mur de réactions DÉSACTIVÉ');
+  } catch(err) { console.error(err); }
+};
+
+// ---- Messages ----
+function renderMessages() {
+  const container = document.getElementById('messagesList');
+  container.innerHTML = '';
+  if (!messagesData.length) { container.innerHTML = `<div class="text-xs text-gray-500 py-4 text-center bg-brand-dark rounded-2xl border border-white/5">Aucun message.</div>`; return; }
+  messagesData.sort((a,b) => (b.createdAt?.seconds||0) - (a.createdAt?.seconds||0)).forEach(msg => {
+    const date = msg.createdAt?.seconds ? new Date(msg.createdAt.seconds*1000).toLocaleString('fr-FR') : 'Date inconnue';
+    const isRead = msg.read === true;
+    const card = document.createElement('div');
+    card.className = `bg-brand-dark border ${isRead ? 'border-white/5' : 'border-brand-purple/40'} rounded-2xl p-4 flex flex-col gap-3 transition-colors hover:border-white/20 relative max-w-full overflow-hidden`;
+    if (!isRead) {
+      const badge = document.createElement('span');
+      badge.className = 'absolute top-2 right-2 px-2 py-0.5 bg-brand-red text-white text-[9px] font-bold uppercase rounded-full tracking-wider animate-pulse';
+      badge.textContent = 'Nouveau';
+      card.appendChild(badge);
+    }
+    const left = document.createElement('div');
+    left.className = 'flex flex-col md:flex-row md:items-start justify-between gap-3 w-full max-w-full overflow-hidden';
+    const content = document.createElement('div');
+    content.className = 'space-y-1 flex-1 min-w-0 max-w-full overflow-hidden';
+    const meta = document.createElement('div');
+    meta.className = 'flex items-center gap-2 flex-wrap';
+    const dateSpan = document.createElement('span'); dateSpan.className = 'text-[10px] font-mono text-gray-400'; dateSpan.textContent = date;
+    const nameSpan = document.createElement('span'); nameSpan.className = 'text-[10px] font-bold text-white'; nameSpan.textContent = msg.name;
+    const emailSpan = document.createElement('span'); emailSpan.className = 'text-[10px] text-brand-purple'; emailSpan.textContent = msg.email;
+    meta.append(dateSpan, nameSpan, emailSpan);
+    const subj = document.createElement('h4'); subj.className = 'text-sm font-semibold text-white'; subj.textContent = msg.subject;
+    const msgP = document.createElement('p'); msgP.className = 'text-[10px] text-gray-400 whitespace-pre-wrap break-words overflow-hidden max-w-full'; msgP.textContent = msg.message;
+    content.append(meta, subj, msgP);
+    const btns = document.createElement('div');
+    btns.className = 'flex items-center gap-2 w-full md:w-auto justify-end md:justify-start flex-shrink-0';
+    const copy = document.createElement('button'); copy.className = 'px-2 py-1 bg-white/5 hover:bg-brand-purple/20 text-gray-400 hover:text-white text-[10px] font-semibold rounded-lg transition-colors border border-white/10 flex items-center gap-1'; copy.innerHTML = '<i class="fas fa-copy"></i>'; copy.onclick = () => copyEmail(msg.email);
+    const del = document.createElement('button'); del.className = 'px-2 py-1 bg-brand-red/10 hover:bg-brand-red text-brand-red hover:text-white text-[10px] font-semibold rounded-lg transition-colors border border-brand-red/30'; del.innerHTML = '<i class="fas fa-trash"></i>'; del.onclick = () => deleteMessage(msg.id);
+    btns.append(copy, del);
+    left.append(content, btns);
+    card.appendChild(left);
+    container.appendChild(card);
+  });
+}
+function updateUnreadBadge() {
+  const unread = messagesData.filter(m => !m.read).length;
+  const badge = document.getElementById('unreadBadge');
+  const display = document.getElementById('unreadCountDisplay');
+  if (unread > 0) { badge.innerText = unread; badge.classList.remove('hidden'); display.innerText = `${unread} non lus`; }
+  else { badge.classList.add('hidden'); display.innerText = '0 non lus'; }
+}
+window.copyEmail = function(email) {
+  navigator.clipboard.writeText(email).then(() => showToast('success', 'Email copié')).catch(() => {
+    const ta = document.createElement('textarea'); ta.value = email; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    showToast('success', 'Email copié');
+  });
+};
+window.deleteMessage = async function(id) {
+  if (!confirm('Supprimer ce message ?')) return;
+  try {
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('messages').doc(id).delete();
+    showToast('success', 'Message supprimé');
+  } catch(err) { console.error(err); showAlert('error','Erreur','Échec suppression.'); }
+};
+
+// ---- Caméra ----
+window.toggleCamera = async function() {
+  const video = document.getElementById('cameraVideo');
+  const overlay = document.getElementById('cameraOverlay');
+  const btn = document.getElementById('cameraToggleBtn');
+  const select = document.getElementById('cameraSelect');
+  
+  if (cameraActive) {
+    if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
+    cameraActive = false;
+    video.style.display = 'none';
+    overlay.style.display = 'none';
+    video.style.opacity = '1';
+    btn.innerText = '🎥 Activer';
+    btn.className = 'px-2 py-1 text-[10px] font-bold rounded-lg transition-colors bg-green-500/20 text-green-400 hover:bg-green-500 hover:text-white border border-green-500/40';
+    showToast('info', 'Caméra désactivée');
+    return;
+  }
+  
+  try {
+    const deviceId = select.value;
+    const constraints = { video: deviceId ? { deviceId: { exact: deviceId } } : true };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    cameraStream = stream;
+    cameraActive = true;
+    video.srcObject = stream;
+    video.style.display = 'block';
+    video.style.opacity = '1';
+    overlay.style.display = 'block';
+    btn.innerText = '🎥 Désactiver';
+    btn.className = 'px-2 py-1 text-[10px] font-bold rounded-lg transition-colors bg-red-500/20 text-red-400 hover:bg-red-500 hover:text-white border border-red-500/40';
+    showToast('success', 'Caméra activée en fond');
+  } catch(err) { 
+    console.error(err); 
+    showAlert('error', 'Caméra', 'Impossible d\'accéder à la caméra.'); 
+  }
+};
+
+async function loadCameraDevices() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const videoDevices = devices.filter(d => d.kind === 'videoinput');
+    const select = document.getElementById('cameraSelect');
+    select.innerHTML = '<option value="">-- Sélectionner --</option>';
+    videoDevices.forEach((device, index) => {
+      const option = document.createElement('option');
+      option.value = device.deviceId;
+      option.textContent = device.label || `Caméra ${index + 1}`;
+      select.appendChild(option);
+    });
+  } catch(err) { console.error(err); }
+}
+
+// ---- Soundboard ----
+const defaultColors = ['#4f46e5','#7c3aed','#9333ea','#db2777','#dc2626','#ea580c','#eab308','#65a30d','#16a34a','#0891b2','#0284c7','#6366f1','#8b5cf6','#d946ef','#ec4899','#f43f5e'];
+function getDefaultPad(index) { return { index, name: `Pad ${index+1}`, color: defaultColors[index % defaultColors.length], audioBase64: null, duration: null }; }
+
+window.toggleEditMode = function() {
+  isEditMode = !isEditMode;
+  const btn = document.getElementById('editModeBtn');
+  const label = document.getElementById('editModeLabel');
+  if (isEditMode) {
+    btn.innerHTML = '<i class="fas fa-check"></i> Mode édition';
+    btn.className = 'px-2 py-1 bg-brand-purple/20 hover:bg-brand-purple/30 text-brand-purple text-[10px] font-semibold rounded-lg transition-colors border border-brand-purple/40 flex items-center gap-1';
+    label.textContent = 'Édition';
+    label.className = 'text-brand-purple';
+  } else {
+    btn.innerHTML = '<i class="fas fa-pen"></i> Mode édition';
+    btn.className = 'px-2 py-1 bg-white/5 hover:bg-white/10 text-white text-[10px] font-semibold rounded-lg transition-colors border border-white/10 flex items-center gap-1';
+    label.textContent = 'Lecture';
+    label.className = 'text-gray-400';
+  }
+  renderSoundboard();
+};
+
+function renderSoundboard() {
+  const grid = document.getElementById('soundboardGrid');
+  grid.innerHTML = '';
+  while (soundboardPads.length < 16) soundboardPads.push(getDefaultPad(soundboardPads.length));
+  soundboardPads.forEach((pad, index) => {
+    const hasSound = pad.audioBase64 && pad.audioBase64.length > 0;
+    const isPlaying = currentAudio === index;
+    const div = document.createElement('div');
+    div.className = `pad ${hasSound ? 'has-sound' : 'empty'} ${isPlaying ? 'playing' : ''} ${isEditMode ? 'edit-mode' : ''}`;
+    div.style.backgroundColor = pad.color;
+    div.style.color = '#fff';
+    div.innerHTML = `
+      <span class="pad-name">${pad.name}</span>
+      ${pad.duration ? `<span class="pad-duration">${pad.duration}s</span>` : ''}
+      <span class="pad-badge">${hasSound ? '🔊' : '⚡'}</span>
+      <div class="play-indicator"><i class="fas fa-volume-up"></i></div>
+      <div class="pad-edit-overlay">
+        <span class="edit-icon"><i class="fas fa-pen"></i></span>
+        <span class="edit-text">Éditer</span>
+      </div>
+    `;
+    if (isEditMode) {
+      div.addEventListener('click', (e) => { e.stopPropagation(); openSoundboardModal(index); });
+    } else {
+      div.addEventListener('click', () => playPad(index));
+    }
+    grid.appendChild(div);
+  });
+}
+
+function openSoundboardModal(index) {
+  editingIndex = index;
+  const pad = soundboardPads[index] || getDefaultPad(index);
+  document.getElementById('editPadIndex').value = index;
+  document.getElementById('editPadName').value = pad.name || '';
+  document.getElementById('editPadColor').value = pad.color || defaultColors[index % defaultColors.length];
+  document.getElementById('editPadColorHex').value = pad.color || defaultColors[index % defaultColors.length];
+  document.getElementById('editPadAudio').value = '';
+  document.getElementById('editPadAudioInfo').textContent = pad.audioBase64 ? 'Fichier existant (max 20s)' : 'Aucun fichier';
+  document.getElementById('soundboardModal').classList.add('active');
+}
+window.closeSoundboardModal = function() { document.getElementById('soundboardModal').classList.remove('active'); editingIndex = -1; };
+
+window.savePad = async function() {
+  const index = parseInt(document.getElementById('editPadIndex').value);
+  const name = document.getElementById('editPadName').value.trim() || `Pad ${index+1}`;
+  const color = document.getElementById('editPadColor').value;
+  const file = document.getElementById('editPadAudio').files[0];
+  let audioBase64 = null, duration = null;
+  if (file) {
+    if (!file.type.includes('mp3') && !file.type.includes('mpeg')) { showAlert('error','Erreur','MP3 uniquement.'); return; }
+    const audioEl = new Audio();
+    const url = URL.createObjectURL(file);
+    audioEl.src = url;
+    try {
+      await new Promise((resolve, reject) => {
+        audioEl.onloadedmetadata = () => {
+          const dur = audioEl.duration;
+          if (dur > 20) reject(new Error('Durée > 20s'));
+          else { duration = Math.round(dur*10)/10; resolve(); }
+        };
+        audioEl.onerror = () => reject(new Error('Erreur lecture'));
+      });
+      URL.revokeObjectURL(url);
+    } catch(err) { showAlert('error','Erreur',err.message); return; }
+    const reader = new FileReader();
+    audioBase64 = await new Promise((resolve, reject) => {
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+  const pad = soundboardPads[index] || getDefaultPad(index);
+  pad.name = name; pad.color = color;
+  if (audioBase64) { pad.audioBase64 = audioBase64; pad.duration = duration; }
+  try {
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('soundboard').doc(`pad_${index}`).set({
+      index, name, color,
+      audioBase64: audioBase64 || pad.audioBase64 || null,
+      duration: duration || pad.duration || null,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    showToast('success', `Pad ${index+1} enregistré`);
+    closeSoundboardModal();
+    renderSoundboard();
+  } catch(err) { console.error(err); showAlert('error','Erreur','Sauvegarde échouée.'); }
+};
+window.deletePadSound = async function(index) {
+  if (index === undefined) index = parseInt(document.getElementById('editPadIndex').value);
+  const pad = soundboardPads[index];
+  if (!pad || !pad.audioBase64) { showToast('info','Pas de son'); return; }
+  if (!confirm(`Supprimer le son du pad "${pad.name}" ?`)) return;
+  try {
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('soundboard').doc(`pad_${index}`).update({ audioBase64: null, duration: null });
+    pad.audioBase64 = null; pad.duration = null;
+    renderSoundboard();
+    closeSoundboardModal();
+    showToast('success', 'Son supprimé');
+  } catch(err) { console.error(err); showAlert('error','Erreur','Échec suppression.'); }
+};
+function playPad(index) {
+  const pad = soundboardPads[index];
+  if (!pad || !pad.audioBase64) return;
+  if (currentAudio !== null) { stopCurrentAudio(); }
+  if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+  const binary = atob(pad.audioBase64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i=0; i<len; i++) bytes[i] = binary.charCodeAt(i);
+  const buffer = bytes.buffer;
+  audioContext.decodeAudioData(buffer, (buf) => {
+    const source = audioContext.createBufferSource();
+    source.buffer = buf;
+    source.connect(audioContext.destination);
+    source.start(0);
+    currentAudio = index;
+    renderSoundboard();
+    source.onended = () => { currentAudio = null; renderSoundboard(); };
+  }, (err) => { console.error(err); showAlert('error','Erreur','Lecture impossible.'); });
+}
+function stopCurrentAudio() {
+  if (audioContext) { audioContext.close(); audioContext = null; }
+  currentAudio = null;
+  renderSoundboard();
+}
+
+window.toggleSidebar = function() {
+  document.getElementById('sidebar').classList.toggle('collapsed');
+};
+
+// ---- Edit Event ----
+window.openEditModal = function(id) {
+  const evt = eventsData.find(e => e.id === id);
+  if (!evt) return;
+  const sold = { vip:0, fosse:0, tribune:0 };
+  reservationsData.forEach(r => { if (r.eventId === id && r.status === 'approved') sold[r.zone] += r.quantity || 0; });
+  document.getElementById('editEventId').value = id;
+  document.getElementById('editName').value = evt.name || '';
+  document.getElementById('editDate').value = evt.date || '';
+  document.getElementById('editLocation').value = evt.location || '';
+  const vipTotal = evt.seats?.vip?.total ?? 0;
+  document.getElementById('editVipTotal').value = vipTotal;
+  document.getElementById('editVipAvailDisplay').textContent = Math.max(0, vipTotal - sold.vip);
+  document.getElementById('editVipAvail').value = Math.max(0, vipTotal - sold.vip);
+  document.getElementById('editVipPrice').value = evt.prices?.vip ?? 0.10;
+  const fosseTotal = evt.seats?.fosse?.total ?? 0;
+  document.getElementById('editFosseTotal').value = fosseTotal;
+  document.getElementById('editFosseAvailDisplay').textContent = Math.max(0, fosseTotal - sold.fosse);
+  document.getElementById('editFosseAvail').value = Math.max(0, fosseTotal - sold.fosse);
+  document.getElementById('editFossePrice').value = evt.prices?.fosse ?? 0;
+  const tribuneTotal = evt.seats?.tribune?.total ?? 0;
+  document.getElementById('editTribuneTotal').value = tribuneTotal;
+  document.getElementById('editTribuneAvailDisplay').textContent = Math.max(0, tribuneTotal - sold.tribune);
+  document.getElementById('editTribuneAvail').value = Math.max(0, tribuneTotal - sold.tribune);
+  document.getElementById('editTribunePrice').value = evt.prices?.tribune ?? 0;
+  document.getElementById('editEventModal').classList.remove('hidden');
+};
+window.closeEditModal = function() { document.getElementById('editEventModal').classList.add('hidden'); };
+window.handleEditEventSubmit = async function(e) {
+  e.preventDefault();
+  const id = document.getElementById('editEventId').value;
+  const newVipTotal = parseInt(document.getElementById('editVipTotal').value) || 0;
+  const newFosseTotal = parseInt(document.getElementById('editFosseTotal').value) || 0;
+  const newTribuneTotal = parseInt(document.getElementById('editTribuneTotal').value) || 0;
+  const sold = { vip:0, fosse:0, tribune:0 };
+  reservationsData.forEach(r => { if (r.eventId === id && r.status === 'approved') sold[r.zone] += r.quantity || 0; });
+  if (newVipTotal < sold.vip || newFosseTotal < sold.fosse || newTribuneTotal < sold.tribune) {
+    showAlert('error','Erreur','Capacité inférieure aux places vendues.');
+    return;
+  }
+  try {
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').doc(id).update({
+      name: document.getElementById('editName').value.trim(),
+      date: document.getElementById('editDate').value,
+      location: document.getElementById('editLocation').value.trim(),
+      'seats.vip.total': newVipTotal,
+      'seats.vip.available': newVipTotal - sold.vip,
+      'prices.vip': parseFloat(document.getElementById('editVipPrice').value) || 0,
+      'seats.fosse.total': newFosseTotal,
+      'seats.fosse.available': newFosseTotal - sold.fosse,
+      'prices.fosse': parseFloat(document.getElementById('editFossePrice').value) || 0,
+      'seats.tribune.total': newTribuneTotal,
+      'seats.tribune.available': newTribuneTotal - sold.tribune,
+      'prices.tribune': parseFloat(document.getElementById('editTribunePrice').value) || 0,
+    });
+    closeEditModal();
+    showToast('success', 'Événement modifié');
+  } catch(err) { console.error(err); showAlert('error','Erreur','Échec modification.'); }
+};
+window.promptDeleteEvent = function(id) { eventToDeleteId = id; document.getElementById('deleteModal').classList.remove('hidden'); };
+window.closeDeleteModal = function() { eventToDeleteId = null; document.getElementById('deleteModal').classList.add('hidden'); };
+window.confirmDeleteEvent = async function() {
+  if (!eventToDeleteId) return;
+  try {
+    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').doc(eventToDeleteId).delete();
+    closeDeleteModal();
+    showToast('success', 'Événement supprimé');
+  } catch(err) { console.error(err); showAlert('error','Erreur','Échec suppression.'); }
+};
+
+// ================================================================
+// INIT FIREBASE
+// ================================================================
+async function initFirebase() {
+  try {
+    await auth.signInAnonymously();
+    db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('reactionState').onSnapshot(snap => {
+      if (snap.exists) {
+        isReactionActive = snap.data().active || false;
+        document.getElementById('reactionToggle').checked = isReactionActive;
+        updateReactionStatusUI(isReactionActive);
+      }
+    });
+    db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('ticker').onSnapshot(snap => {
+      if (snap.exists) { tickerSettings = snap.data(); applyTickerToUI(snap.data()); }
+    }, err => console.error(err));
+    listenToRealtimeReactions();
+    db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').onSnapshot(snap => {
+      eventsData = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      renderEvents();
+    });
+    db.collection('artifacts').doc(appId).collection('public').doc('data').collection('reservations').onSnapshot(snap => {
+      reservationsData = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const pending = reservationsData.filter(r => r.status === 'pending').length;
+      document.getElementById('pendingCountBadge').innerText = pending;
+      document.getElementById('pendingCountBadge').classList.toggle('hidden', pending === 0);
+      renderReservations();
+    });
+    db.collection('artifacts').doc(appId).collection('public').doc('data').collection('messages').onSnapshot(snap => {
+      messagesData = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      renderMessages();
+      updateUnreadBadge();
+    });
+    db.collection('artifacts').doc(appId).collection('public').doc('data').collection('soundboard').onSnapshot(snap => {
+      const docs = snap.docs;
+      soundboardPads = [];
+      for (let i=0; i<16; i++) {
+        const d = docs.find(doc => doc.data().index === i);
+        soundboardPads.push(d ? { ...d.data(), id: d.id } : getDefaultPad(i));
+      }
+      soundboardPads.sort((a,b) => a.index - b.index);
+      if (!document.getElementById('view-soundboard').classList.contains('hidden')) renderSoundboard();
+    });
+    await loadTickerSettings();
+    await loadCameraDevices();
+    if (!document.getElementById('view-piano').classList.contains('hidden')) {
+      buildPiano();
+      setOctave(3);
+      if (!synthContext) {
+        synthContext = new (window.AudioContext || window.webkitAudioContext)();
+        initEffectsBus();
+      }
+    }
+  } catch(err) { console.error(err); showAlert('error','Connexion échouée','Vérifiez Firebase.'); }
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  initFirebase();
+  // Écouter les changements de taille d'écran pour recalculer les chunks du ticker
+  window.addEventListener('resize', function() {
+    if (tickerActive) {
+      updateTickerChunks();
+    }
+  });
+  // Écouter les changements de taille du QR
+  document.getElementById('qrSize').addEventListener('input', updateQRSize);
+});
+</script>
+</body>
+</html>
