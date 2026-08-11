@@ -708,10 +708,10 @@
                   <input type="range" id="synth-release" min="0" max="1" step="0.01" value="0.3">
                 </div>
                 <div class="control-group">
-                  <label>Glide <span class="value" id="val-glide">50</span></label>
+                  <label>Glide <span class="value" id="val-glide">200</span></label>
                   <div style="display:flex; align-items:center; gap:3px;">
                     <button id="glideToggle" class="effect-toggle" onclick="toggleGlide()">OFF</button>
-                    <input type="range" id="glideTime" min="0" max="500" step="10" value="50" style="flex:1;">
+                    <input type="range" id="glideTime" min="0" max="1000" step="10" value="200" style="flex:1;">
                   </div>
                 </div>
               </div>
@@ -968,7 +968,7 @@ let currentArpGain = null;
 
 const activeNotesMap = new Map();
 
-// Glide
+// Glide - dernière fréquence jouée (pour le portamento)
 let lastGlideFrequency = 0;
 
 // Pitch bend
@@ -1448,21 +1448,47 @@ function getSynthParams() {
   };
 }
 
-// ---- REFRESH AUTOMATIQUE TOUTES LES 20ms ----
+// ---- REFRESH AUTOMATIQUE TOUTES LES 20ms (CORRIGÉ : on ne touche pas à la fréquence pour préserver le glide) ----
 function refreshAllParams() {
   if (!synthContext) return;
-  if (activeNotesMap.size === 0) return;
-
   const params = getSynthParams();
   const now = synthContext.currentTime;
   const ramp = 0.02;
 
-  // Mettre à jour la chaîne d'effets si nécessaire (si un toggle a changé)
-  // On ne le fait qu'occasionnellement pour éviter une surcharge, mais on peut le faire à chaque refresh
-  // Pour simplifier, on appelle rebuildEffectChain() à chaque refresh si un effet a changé
-  // Pour éviter de recréer trop souvent, on pourrait comparer les états, mais on le fait simplement.
-  // Cependant, rebuildEffectChain() peut être coûteux, on le fait à chaque refresh seulement si nécessaire.
-  // On va reconstruire uniquement si les états des effets ont changé par rapport au dernier refresh
+  // Mise à jour des paramètres des effets globaux (INSTANTANÉ)
+  if (masterGain) {
+    masterGain.gain.linearRampToValueAtTime(params.masterVolume, now + ramp);
+  }
+  if (delayWetGain && delayDryGain) {
+    const mix = params.delayMix;
+    delayWetGain.gain.linearRampToValueAtTime(mix, now + ramp);
+    delayDryGain.gain.linearRampToValueAtTime(1 - mix, now + ramp);
+  }
+  if (reverbWetGain && reverbDryGain) {
+    const mix = params.reverbMix;
+    reverbWetGain.gain.linearRampToValueAtTime(mix, now + ramp);
+    reverbDryGain.gain.linearRampToValueAtTime(1 - mix, now + ramp);
+  }
+  if (chorusWetGain && chorusDryGain) {
+    const intensity = params.chorusIntensity;
+    chorusWetGain.gain.linearRampToValueAtTime(intensity * 0.5, now + ramp);
+    chorusDryGain.gain.linearRampToValueAtTime(1 - intensity * 0.5, now + ramp);
+  }
+  if (phaserWetGain && phaserDryGain) {
+    const intensity = params.phaserIntensity;
+    phaserWetGain.gain.linearRampToValueAtTime(intensity * 0.5, now + ramp);
+    phaserDryGain.gain.linearRampToValueAtTime(1 - intensity * 0.5, now + ramp);
+  }
+  if (flangerWetGain && flangerDryGain) {
+    const intensity = params.flangerIntensity;
+    flangerWetGain.gain.linearRampToValueAtTime(intensity * 0.5, now + ramp);
+    flangerDryGain.gain.linearRampToValueAtTime(1 - intensity * 0.5, now + ramp);
+  }
+  if (bitcrushNode && effectStates.bitcrush) {
+    updateBitcrusherIntensity(params.bitcrushIntensity);
+  }
+
+  // Détection des changements d'état des effets pour reconstruire la chaîne
   if (window._lastEffectStates) {
     let changed = false;
     const current = { ...effectStates };
@@ -1477,16 +1503,13 @@ function refreshAllParams() {
     window._lastEffectStates = { ...effectStates };
   }
 
+  // Mise à jour des notes actives (on ne modifie PAS la fréquence pour ne pas écraser le glide)
   activeNotesMap.forEach((data) => {
     // Wave
     data.osc.type = params.wave;
 
-    // Detune & fréquence
-    data.osc.detune.linearRampToValueAtTime(params.detune, now + ramp);
-    const detuneRatio = Math.pow(2, params.detune / 1200);
-    const pitchFactor = Math.pow(2, (data.pitchBendSemitones || 0) / 12);
-    const newFreq = data.baseFreq * detuneRatio * pitchFactor;
-    data.osc.frequency.linearRampToValueAtTime(newFreq, now + ramp);
+    // Détune (on l'applique via detune, pas via frequency)
+    data.osc.detune.linearRampToValueAtTime(params.detune + params.pitchBendSemitones * 100, now + ramp);
 
     // Filtre
     data.filter.frequency.linearRampToValueAtTime(params.filterFreq, now + ramp);
@@ -1502,7 +1525,7 @@ function refreshAllParams() {
     // Noise
     if (data.noiseGain) data.noiseGain.gain.linearRampToValueAtTime(params.noiseMix * 0.3, now + ramp);
 
-    // Glide
+    // Glide (on met à jour les paramètres pour les prochaines notes)
     data.glideActive = params.glideActive;
     data.glideTime = params.glideTime;
 
@@ -1517,7 +1540,7 @@ function refreshAllParams() {
     // LFO
     ensureLFOForNote(data, params);
 
-    // Pitch bend (stocké dans data.pitchBendSemitones)
+    // Pitch bend (stocké dans data.pitchBendSemitones) - on l'applique via detune déjà fait
     data.pitchBendSemitones = params.pitchBendSemitones;
   });
 }
@@ -1550,17 +1573,6 @@ function ensureLFOForNote(data, params) {
             data.lfoGain = null;
         }
     }
-}
-
-// ---- Gestion du pitch bend sur les notes actives ----
-function applyPitchBendToNote(data, semitones) {
-    if (!synthContext || !data.osc) return;
-    const now = synthContext.currentTime;
-    const ramp = 0.02;
-    const detuneRatio = Math.pow(2, data.detune / 1200);
-    const pitchFactor = Math.pow(2, semitones / 12);
-    const newFreq = data.baseFreq * detuneRatio * pitchFactor;
-    data.osc.frequency.linearRampToValueAtTime(newFreq, now + ramp);
 }
 
 // ---- Gestion des notes ----
@@ -1600,6 +1612,7 @@ function playNoteSustained(noteIndex) {
   const filter = synthContext.createBiquadFilter();
   osc.type = params.wave;
 
+  // Gestion du glide (portamento)
   let startFreq = targetFreq;
   if (params.glideActive && lastGlideFrequency > 0) {
     startFreq = lastGlideFrequency;
@@ -1610,7 +1623,9 @@ function playNoteSustained(noteIndex) {
   } else {
     osc.frequency.setValueAtTime(targetFreq, synthContext.currentTime);
   }
-  osc.detune.value = params.detune;
+  // On applique la détune via detune (sera mis à jour par le refresh)
+  osc.detune.value = params.detune + params.pitchBendSemitones * 100;
+  // Mettre à jour la dernière fréquence pour la prochaine note
   lastGlideFrequency = targetFreq;
 
   filter.type = 'lowpass';
@@ -1842,7 +1857,7 @@ function playArpNote(noteIndex) {
   const filter = synthContext.createBiquadFilter();
   osc.type = params.wave;
   osc.frequency.value = freq;
-  osc.detune.value = params.detune;
+  osc.detune.value = params.detune + params.pitchBendSemitones * 100;
   filter.type = 'lowpass';
   filter.frequency.value = params.filterFreq;
   filter.Q.value = params.resonance;
@@ -2426,9 +2441,6 @@ function setupControls() {
             const valSpan = document.getElementById(valId);
             if (valSpan) valSpan.textContent = el.value;
         }
-
-        // Le refresh se charge de tout appliquer automatiquement
-        // On ne fait rien de plus ici
     }
 
     sliderIds.forEach(id => {
@@ -2524,8 +2536,12 @@ function toggleGlide() {
   if (btn) {
     btn.classList.toggle('active');
     btn.textContent = effectStates.glide ? 'ON' : 'OFF';
+    showToast('info', effectStates.glide ? 'Glide activé' : 'Glide désactivé');
   }
-  // Le refresh s'en chargera
+  // Si le glide est désactivé, on réinitialise lastGlideFrequency pour éviter un glide résiduel
+  if (!effectStates.glide) {
+    lastGlideFrequency = 0;
+  }
 }
 
 function toggleBitcrush() {
@@ -3693,7 +3709,7 @@ async function initFirebase() {
   } catch(err) { console.error(err); showAlert('error','Connexion échouée','Vérifiez Firebase.'); }
 }
 
-document.addEventListener('D OMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function() {
   initFirebase();
   loadPresetsFromStorage();
   loadBackgroundImageFromStorage();
