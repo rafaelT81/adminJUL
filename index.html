@@ -181,6 +181,7 @@
     }
     #reactionStage .flex-1 { position: relative; z-index: 10; }
 
+    /* QR Code */
     .qr-code-overlay {
         position: absolute;
         bottom: 20px;
@@ -1815,7 +1816,7 @@
     } catch(err) { console.error(err); }
   };
 
-  // ---- Plein écran réactions ----
+  // ---- Plein écran réactions (CORRIGÉ : polices et animation) ----
   window.openFullscreenReactions = function() {
     if (fullscreenWindow && !fullscreenWindow.closed) {
       fullscreenWindow.focus();
@@ -1829,46 +1830,203 @@
     const tickerSize = document.getElementById('tickerSize').value || 32;
     const tickerSpeed = document.getElementById('tickerSpeed').value || 15;
     const qrEnabled = qrActive;
+    const qrSize = document.getElementById('qrSize').value || 120;
+
     const doc = `<!DOCTYPE html>
 <html>
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>DJ JUL - Réactions</title>
-<script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"><\/script>
-<script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-database-compat.js"><\/script>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}body{background:#08080a;overflow:hidden;height:100vh;width:100vw}
-#reactionStage{position:relative;width:100vw;height:100vh;background:#08080a;overflow:hidden}
-#backgroundImageOverlay{position:absolute;inset:0;z-index:1;background-size:cover;background-position:center;opacity:1;display:${bgUrl?'block':'none'};background-image:url('${bgUrl}')}
-#cameraVideo{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;z-index:10;opacity:1;pointer-events:none;display:none}
-#cameraOverlay{position:absolute;inset:0;z-index:11;background:rgba(0,0,0,0.15);pointer-events:none;display:none}
-#tickerContainer{overflow:hidden;width:100%;position:relative;z-index:20;background:rgba(0,0,0,0.6);backdrop-filter:blur(4px);padding:8px 0;border-bottom:1px solid rgba(255,255,255,0.1);flex-shrink:0;display:${tickerActive?'block':'none'}}
-.ticker-track{display:flex;white-space:nowrap;will-change:transform;animation:none}
-.ticker-track.animating{animation:tickerScrollChunks var(--duration,15s) linear infinite}
-.ticker-chunk{display:inline-block;white-space:nowrap;padding-right:30px;flex-shrink:0;will-change:transform}
-@keyframes tickerScrollChunks{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
-#emojiLayer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:30}
-.live-floating-emoji{position:absolute;bottom:-30px;pointer-events:none;animation:cloudFloatAnimation 3.2s cubic-bezier(0.1,0.8,0.3,1) forwards;font-size:3.2rem;filter:drop-shadow(0 0 12px rgba(147,51,234,0.6));user-select:none;z-index:30}
-@keyframes cloudFloatAnimation{0%{transform:translate(var(--start-x),0) scale(0.5) rotate(var(--start-rot));opacity:0}15%{opacity:1}100%{transform:translate(calc(var(--start-x)+var(--drift)),-105vh) scale(1.1) rotate(var(--rot));opacity:0}}
-.qr-code-overlay{position:absolute;bottom:20px;right:20px;z-index:25;opacity:0.85;border-radius:12px;background:rgba(0,0,0,0.6);padding:8px;backdrop-filter:blur(4px);border:1px solid rgba(255,255,255,0.1);transition:opacity 0.3s ease;pointer-events:none;display:${qrEnabled?'block':'none'}}
-.qr-code-overlay img{display:block;width:${qrEnabled?document.getElementById('qrSize').value+'px':'120px'};height:${qrEnabled?document.getElementById('qrSize').value+'px':'120px'};border-radius:8px}
-</style>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DJ JUL - Réactions en direct</title>
+  <!-- POLICES GOOGLE (les mêmes que l'admin) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@700;800;900&family=Roboto:wght@400;700&family=Montserrat:wght@400;700&family=Poppins:wght@400;700&family=Press+Start+2P&family=Pixelify+Sans:wght@400;700&family=VT323&display=swap" rel="stylesheet">
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { background: #08080a; overflow: hidden; height: 100vh; width: 100vw; font-family: 'Inter', sans-serif; }
+    #reactionStage { position: relative; width: 100vw; height: 100vh; background: #08080a; overflow: hidden; }
+    #backgroundImageOverlay { position: absolute; inset: 0; z-index: 1; background-size: cover; background-position: center; opacity: 1; display: ${bgUrl ? 'block' : 'none'}; background-image: url('${bgUrl}'); }
+    #cameraVideo { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; z-index: 10; opacity: 1; pointer-events: none; display: none; }
+    #cameraOverlay { position: absolute; inset: 0; z-index: 11; background: rgba(0,0,0,0.15); pointer-events: none; display: none; }
+    #tickerContainer { overflow: hidden; width: 100%; position: relative; z-index: 20; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.1); flex-shrink: 0; display: ${tickerActive ? 'block' : 'none'}; }
+    .ticker-track { display: flex; white-space: nowrap; will-change: transform; animation: none; }
+    .ticker-track.animating { animation: tickerScrollChunks var(--duration, 15s) linear infinite; }
+    .ticker-chunk { display: inline-block; white-space: nowrap; padding-right: 30px; flex-shrink: 0; will-change: transform; }
+    @keyframes tickerScrollChunks { 0% { transform: translateX(0); } 100% { transform: translateX(-50%); } }
+    #emojiLayer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 30; }
+    .live-floating-emoji {
+      position: absolute;
+      bottom: -50px;
+      pointer-events: none;
+      font-size: 3.2rem;
+      filter: drop-shadow(0 0 12px rgba(147,51,234,0.6));
+      user-select: none;
+      z-index: 30;
+      animation: cloudFloat 3.2s cubic-bezier(0.1, 0.8, 0.3, 1) forwards;
+      will-change: transform, opacity;
+    }
+    @keyframes cloudFloat {
+      0% { transform: translate(var(--start-x), 0) scale(0.5) rotate(var(--start-rot)); opacity: 0; }
+      15% { opacity: 1; }
+      100% { transform: translate(calc(var(--start-x) + var(--drift)), -105vh) scale(1.1) rotate(var(--rot)); opacity: 0; }
+    }
+    .qr-code-overlay {
+      position: absolute;
+      bottom: 20px;
+      right: 20px;
+      z-index: 25;
+      opacity: 0.85;
+      border-radius: 12px;
+      background: rgba(0,0,0,0.6);
+      padding: 8px;
+      backdrop-filter: blur(4px);
+      border: 1px solid rgba(255,255,255,0.1);
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+      display: ${qrEnabled ? 'block' : 'none'};
+    }
+    .qr-code-overlay img {
+      display: block;
+      width: ${qrEnabled ? qrSize + 'px' : '120px'};
+      height: ${qrEnabled ? qrSize + 'px' : '120px'};
+      border-radius: 8px;
+    }
+  </style>
 </head>
 <body>
-<div id="reactionStage"><div id="backgroundImageOverlay"></div><video id="cameraVideo" autoplay playsinline muted></video><div id="cameraOverlay"></div><div id="tickerContainer"><div class="ticker-track" id="tickerTrack"></div></div><div class="qr-code-overlay" id="qrOverlay"><img id="qrImage" src="qrcode.png" alt="QR Code"></div><div id="emojiLayer"></div></div>
-<script>
-const bgUrl='${bgUrl}';const tickerActive=${tickerActive};const cameraDeviceId='${cameraDeviceId}';const appId=window.opener.appId||'default-dj-app';
-const tickerText='${tickerText.replace(/'/g,"\\'")}';const tickerColor='${tickerColor}';const tickerFont='${tickerFont}';const tickerSize=${tickerSize};const tickerSpeed=${tickerSpeed};const qrEnabled=${qrEnabled};
-if(bgUrl){document.getElementById('backgroundImageOverlay').style.backgroundImage='url('+bgUrl+')';document.getElementById('backgroundImageOverlay').style.display='block';}
-if(tickerActive){const c=document.getElementById('tickerContainer');c.style.display='block';const t=document.getElementById('tickerTrack');const s=document.createElement('span');s.style.visibility='hidden';s.style.position='absolute';s.style.whiteSpace='nowrap';s.style.fontSize=tickerSize+'px';s.style.fontFamily="'"+tickerFont+"', sans-serif";s.textContent=tickerText+'  •  ';document.body.appendChild(s);const w=s.offsetWidth;document.body.removeChild(s);const sw=window.innerWidth||1920;const n=Math.ceil((sw*2)/w)+2;for(let i=0;i<n;i++){const ch=document.createElement('span');ch.className='ticker-chunk';ch.textContent=tickerText+'  •  ';ch.style.color=tickerColor;ch.style.fontSize=tickerSize+'px';ch.style.fontFamily="'"+tickerFont+"', sans-serif";t.appendChild(ch)}t.style.setProperty('--duration',tickerSpeed+'s');t.classList.add('animating')}
-if(!qrEnabled)document.getElementById('qrOverlay').style.display='none';
-const video=document.getElementById('cameraVideo');const overlay=document.getElementById('cameraOverlay');
-if(cameraDeviceId){navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:cameraDeviceId}}}).then(s=>{video.srcObject=s;video.style.display='block';video.style.opacity='1';overlay.style.display='block'}).catch(()=>{navigator.mediaDevices.getUserMedia({video:true}).then(s=>{video.srcObject=s;video.style.display='block';video.style.opacity='1';overlay.style.display='block'}).catch(()=>{})})}else{navigator.mediaDevices.getUserMedia({video:true}).then(s=>{video.srcObject=s;video.style.display='block';video.style.opacity='1';overlay.style.display='block'}).catch(()=>{})}
-const firebaseConfig={apiKey:"AIzaSyDsFJ1BBwnXSzSqoO2tyxVq5OwO-YmqmqU",authDomain:"djjul-71d38.firebaseapp.com",projectId:"djjul-71d38",storageBucket:"djjul-71d38.firebasestorage.app",messagingSenderId:"528869830504",appId:"1:528869830504:web:e5bc8e25655901629830dd",databaseURL:"https://djjul-71d38-default-rtdb.firebaseio.com"};
-firebase.initializeApp(firebaseConfig);const rtdb=firebase.database();
-function spawnReactionEmoji(emoji,xPercent){const layer=document.getElementById('emojiLayer');if(!layer)return;const el=document.createElement('div');el.className='live-floating-emoji';el.innerText=emoji;el.style.left=xPercent+'%';el.style.setProperty('--start-x',(Math.random()*30-15)+'px');el.style.setProperty('--drift',(Math.random()*160-80)+'px');el.style.setProperty('--start-rot',(Math.random()*30-15)+'deg');el.style.setProperty('--rot',(Math.random()*90-45)+'deg');el.style.bottom='-'+(30+Math.floor(Math.random()*60))+'px';layer.appendChild(el);setTimeout(()=>el.remove(),3200)}
-const ref=rtdb.ref(appId+'/reactions');ref.on('child_added',snap=>{const data=snap.val();if(data&&data.t){const count=data.burst||5;for(let i=0;i<count;i++){setTimeout(()=>{const x=data.x!==undefined?(data.x+Math.random()*20-10):(Math.floor(Math.random()*75)+10);spawnReactionEmoji(data.t,Math.max(5,Math.min(95,x)))},i*60)}}});
-<\/script>
+  <div id="reactionStage">
+    <div id="backgroundImageOverlay"></div>
+    <video id="cameraVideo" autoplay playsinline muted></video>
+    <div id="cameraOverlay"></div>
+    <div id="tickerContainer"><div class="ticker-track" id="tickerTrack"></div></div>
+    <div class="qr-code-overlay" id="qrOverlay"><img id="qrImage" src="qrcode.png" alt="QR Code"></div>
+    <div id="emojiLayer"></div>
+  </div>
+  <script>
+    const bgUrl = '${bgUrl}';
+    const tickerActive = ${tickerActive};
+    const cameraDeviceId = '${cameraDeviceId}';
+    const appId = window.opener.appId || 'default-dj-app';
+    const tickerText = '${tickerText.replace(/'/g, "\\'")}';
+    const tickerColor = '${tickerColor}';
+    const tickerFont = '${tickerFont}';
+    const tickerSize = ${tickerSize};
+    const tickerSpeed = ${tickerSpeed};
+    const qrEnabled = ${qrEnabled};
+    const qrSize = ${qrSize};
+
+    if (bgUrl) {
+      document.getElementById('backgroundImageOverlay').style.backgroundImage = 'url(' + bgUrl + ')';
+      document.getElementById('backgroundImageOverlay').style.display = 'block';
+    }
+
+    if (tickerActive) {
+      const container = document.getElementById('tickerContainer');
+      container.style.display = 'block';
+      const track = document.getElementById('tickerTrack');
+      const testSpan = document.createElement('span');
+      testSpan.style.visibility = 'hidden';
+      testSpan.style.position = 'absolute';
+      testSpan.style.whiteSpace = 'nowrap';
+      testSpan.style.fontSize = tickerSize + 'px';
+      testSpan.style.fontFamily = "'" + tickerFont + "', sans-serif";
+      testSpan.textContent = tickerText + '  •  ';
+      document.body.appendChild(testSpan);
+      const chunkWidth = testSpan.offsetWidth;
+      document.body.removeChild(testSpan);
+      const screenWidth = window.innerWidth || 1920;
+      const chunksNeeded = Math.ceil((screenWidth * 2) / chunkWidth) + 2;
+      for (let i = 0; i < chunksNeeded; i++) {
+        const chunk = document.createElement('span');
+        chunk.className = 'ticker-chunk';
+        chunk.textContent = tickerText + '  •  ';
+        chunk.style.color = tickerColor;
+        chunk.style.fontSize = tickerSize + 'px';
+        chunk.style.fontFamily = "'" + tickerFont + "', sans-serif";
+        track.appendChild(chunk);
+      }
+      track.style.setProperty('--duration', tickerSpeed + 's');
+      track.classList.add('animating');
+    }
+
+    if (!qrEnabled) {
+      document.getElementById('qrOverlay').style.display = 'none';
+    } else {
+      // Ajuster la taille du QR
+      const overlay = document.getElementById('qrOverlay');
+      const img = document.getElementById('qrImage');
+      overlay.style.width = qrSize + 'px';
+      overlay.style.height = qrSize + 'px';
+      img.style.width = qrSize + 'px';
+      img.style.height = qrSize + 'px';
+    }
+
+    const video = document.getElementById('cameraVideo');
+    const overlayCam = document.getElementById('cameraOverlay');
+
+    if (cameraDeviceId) {
+      navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: cameraDeviceId } } })
+        .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlayCam.style.display = 'block'; })
+        .catch(() => {
+          navigator.mediaDevices.getUserMedia({ video: true })
+            .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlayCam.style.display = 'block'; })
+            .catch(() => {});
+        });
+    } else {
+      navigator.mediaDevices.getUserMedia({ video: true })
+        .then(stream => { video.srcObject = stream; video.style.display = 'block'; video.style.opacity = '1'; overlayCam.style.display = 'block'; })
+        .catch(() => {});
+    }
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDsFJ1BBwnXSzSqoO2tyxVq5OwO-YmqmqU",
+      authDomain: "djjul-71d38.firebaseapp.com",
+      projectId: "djjul-71d38",
+      storageBucket: "djjul-71d38.firebasestorage.app",
+      messagingSenderId: "528869830504",
+      appId: "1:528869830504:web:e5bc8e25655901629830dd",
+      databaseURL: "https://djjul-71d38-default-rtdb.firebaseio.com"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const rtdb = firebase.database();
+
+    function spawnReactionEmoji(emoji, xPercent) {
+      const layer = document.getElementById('emojiLayer');
+      if (!layer) return;
+      const el = document.createElement('div');
+      el.className = 'live-floating-emoji';
+      el.innerText = emoji;
+      el.style.left = xPercent + '%';
+      const randX = (Math.random() * 30 - 15);
+      const randDrift = (Math.random() * 160 - 80);
+      const randRotStart = (Math.random() * 30 - 15);
+      const randRot = (Math.random() * 90 - 45);
+      el.style.setProperty('--start-x', randX + 'px');
+      el.style.setProperty('--drift', randDrift + 'px');
+      el.style.setProperty('--start-rot', randRotStart + 'deg');
+      el.style.setProperty('--rot', randRot + 'deg');
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 3400);
+    }
+
+    const ref = rtdb.ref(appId + '/reactions');
+    ref.on('child_added', snap => {
+      const data = snap.val();
+      if (data && data.t) {
+        const count = data.burst || 5;
+        for (let i = 0; i < count; i++) {
+          setTimeout(() => {
+            const x = data.x !== undefined ? (data.x + Math.random() * 20 - 10) : (Math.floor(Math.random() * 75) + 10);
+            spawnReactionEmoji(data.t, Math.max(5, Math.min(95, x)));
+          }, i * 60);
+        }
+      }
+    });
+  <\/script>
 </body>
 </html>`;
+
     fullscreenWindow = window.open('', '_blank', 'width=' + screen.width + ',height=' + screen.height + ',menubar=no,toolbar=no,location=no,status=no');
     if (!fullscreenWindow) { showToast('error', 'Impossible d\'ouvrir la fenêtre. Autorisez les pop-ups.'); return; }
     fullscreenWindow.document.write(doc);
@@ -2675,7 +2833,7 @@ const ref=rtdb.ref(appId+'/reactions');ref.on('child_added',snap=>{const data=sn
     });
   }
 
-  // Arpège
+  // ---- ARPÈGE (corrigé : sub et noise ajoutés) ----
   window.toggleArpeggiator = function() {
     arpActive = !arpActive;
     const btn = document.getElementById('arpToggle');
@@ -2754,6 +2912,7 @@ const ref=rtdb.ref(appId+'/reactions');ref.on('child_added',snap=>{const data=sn
     }
   }
 
+  // ---- playArpNote CORRIGÉE avec sub et noise ----
   function playArpNote(noteIndex) {
     if (!synthContext) {
       synthContext = new (window.AudioContext || window.webkitAudioContext)();
@@ -2764,6 +2923,7 @@ const ref=rtdb.ref(appId+'/reactions');ref.on('child_added',snap=>{const data=sn
     const detuneRatio = Math.pow(2, params.detune / 1200);
     const pitchFactor = Math.pow(2, params.pitchBendSemitones / 12);
     const freq = baseFreq * detuneRatio * pitchFactor;
+
     const osc = synthContext.createOscillator();
     const gain = synthContext.createGain();
     const filter = synthContext.createBiquadFilter();
@@ -2796,6 +2956,30 @@ const ref=rtdb.ref(appId+'/reactions');ref.on('child_added',snap=>{const data=sn
       wahFilter.frequency.linearRampToValueAtTime(endFreqWah, synthContext.currentTime + duration);
     }
 
+    // --- SUB OSCILLATOR ---
+    const subOsc = synthContext.createOscillator();
+    const subGain = synthContext.createGain();
+    subOsc.type = 'square';
+    subOsc.frequency.value = freq / 2;
+    subGain.gain.value = params.subMix * 0.5;
+    subOsc.connect(subGain);
+    subGain.connect(filter);
+    subOsc.start(synthContext.currentTime);
+
+    // --- NOISE ---
+    const bufSize = 2 * synthContext.sampleRate;
+    const buf = synthContext.createBuffer(1, bufSize, synthContext.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+    const noiseNode = synthContext.createBufferSource();
+    noiseNode.buffer = buf;
+    noiseNode.loop = true;
+    const noiseGain = synthContext.createGain();
+    noiseGain.gain.value = params.noiseMix * 0.3;
+    noiseNode.connect(noiseGain);
+    noiseGain.connect(filter);
+    noiseNode.start(synthContext.currentTime);
+
     const duration = Math.max(0.03, getArpIntervalMs() / 1000 - 0.01);
     gain.gain.setValueAtTime(0, synthContext.currentTime);
     gain.gain.linearRampToValueAtTime(1, synthContext.currentTime + 0.01);
@@ -2812,11 +2996,18 @@ const ref=rtdb.ref(appId+'/reactions');ref.on('child_added',snap=>{const data=sn
     gain.connect(effectsInputGain);
     osc.start(synthContext.currentTime);
     osc.stop(synthContext.currentTime + duration + 0.01);
+
+    // Arrêter sub et noise après la durée
+    setTimeout(() => {
+      try { subOsc.stop(); } catch(e) {}
+      try { noiseNode.stop(); } catch(e) {}
+    }, (duration + 0.05) * 1000);
+
     currentArpOscillator = osc;
     currentArpGain = gain;
   }
 
-  // Hold
+  // ---- Hold ----
   window.toggleHold = function() {
     holdActive = !holdActive;
     const btn = document.getElementById('holdToggle');
